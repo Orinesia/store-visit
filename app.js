@@ -266,3 +266,5 @@ function render(d) {
 $('tabDash').onclick = dashboard;
 $('tabForm').onclick = () => show('form');
 $('fBulan').onchange = $('fPartner').onchange = dashboard;
+
+document.getElementById('today').textContent = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' }).format(new Date());
