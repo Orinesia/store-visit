@@ -1,0 +1,268 @@
+// Orinesia Store Visit - langsung dari browser ke Google Sheets & Drive
+const $ = id => document.getElementById(id);
+const SCOPE = 'openid email profile https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive';
+let token = null, expires = 0, me = null, master = null, photos = [], pick = {}, visitId = null, uploaded = {};
+
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(t) { $('msg').textContent = t; $('msg').classList.remove('hide'); clearTimeout(toast.h); toast.h = setTimeout(() => $('msg').classList.add('hide'), 4000); }
+function fail(e) { toast(e.message || 'Gagal. Cek koneksi lalu coba lagi.'); }
+
+// Harus dipanggil langsung dari klik, supaya popup Google tidak diblokir
+function signIn() {
+  if (token && Date.now() < expires) return Promise.resolve();
+  return new Promise((ok, no) => {
+    if (!window.google) return no(new Error('Google belum termuat. Coba lagi sebentar.'));
+    google.accounts.oauth2.initTokenClient({
+      client_id: CONFIG.CLIENT_ID, scope: SCOPE,
+      callback: r => {
+        if (r.error || !google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPE.split(' ').slice(3)))
+          return no(new Error('Izin belum lengkap. Centang semua akses saat login.'));
+        token = r.access_token; expires = Date.now() + (r.expires_in - 120) * 1000; ok();
+      },
+      error_callback: () => no(new Error('Login dibatalkan atau popup diblokir.'))
+    }).requestAccessToken({ prompt: '', hint: me ? me.email : undefined });
+  });
+}
+
+async function api(url, opt = {}) {
+  const r = await fetch(url, { ...opt, headers: { Authorization: 'Bearer ' + token, ...opt.headers } });
+  if (r.ok) return r.json();
+  if (r.status === 401) { token = null; throw new Error('Sesi habis. Tekan tombolnya sekali lagi.'); }
+  if (r.status === 403 || r.status === 404) throw new Error('Akses ditolak. Minta admin share Sheet dan folder foto ke email kamu.');
+  throw new Error('Gagal terhubung ke Google (' + r.status + '). Coba lagi.');
+}
+const SHEETS = () => 'https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.SPREADSHEET_ID + '/values/';
+const read = async range => (await api(SHEETS() + encodeURIComponent(range))).values || [];
+
+// Waktu selalu WIB, apa pun setting HP
+const wib = () => new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Jakarta' });
+
+async function monthFolder(month) {
+  const q = `'${CONFIG.FOLDER_ID}' in parents and name='${month}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+  const found = await api('https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&includeItemsFromAllDrives=true&fields=files(id)&q=' + encodeURIComponent(q));
+  if (found.files.length) return found.files[0].id;
+  return (await api('https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: month, mimeType: 'application/vnd.google-apps.folder', parents: [CONFIG.FOLDER_ID] })
+  })).id;
+}
+
+async function upload(dataUrl, name, folder) {
+  const form = new FormData();
+  form.append('metadata', new Blob([JSON.stringify({ name, parents: [folder] })], { type: 'application/json' }));
+  form.append('file', await (await fetch(dataUrl)).blob());
+  return (await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=webViewLink',
+    { method: 'POST', body: form })).webViewLink;
+}
+
+function show(v) {
+  ['login','form','dash'].forEach(x => $(x).classList.toggle('hide', x !== v));
+  $('nav').classList.toggle('hide', v === 'login');
+  $('tabForm').classList.toggle('on', v === 'form');
+  $('tabDash').classList.toggle('on', v === 'dash');
+}
+const opts = (list, first) => `<option value="">${esc(first)}</option>` + list.map(x => `<option>${esc(x)}</option>`).join('');
+
+async function loadMaster() {
+  const [o, p, k] = await Promise.all([read('Outlet!A2:C'), read('Produk!A2:B'), read('Kompetitor!A2:A')]);
+  master = {
+    komp: k.map(r => r[0]).filter(Boolean),
+    outlets: o.filter(r => r[1]).map(r => ({ partner: r[0], outlet: r[1], area: r[2] || '' })),
+    produk: p.filter(r => r[0]).map(r => ({ kode: r[0], nama: r[1] || r[0] }))
+  };
+}
+
+$('btnLogin').onclick = async () => {
+  $('btnLogin').disabled = true;
+  try {
+    await signIn();
+    me = await api('https://www.googleapis.com/oauth2/v3/userinfo');
+    await loadMaster();
+    $('who').textContent = me.name || me.email;
+    $('partner').innerHTML = opts([...new Set(master.outlets.map(o => o.partner))].sort(), 'Pilih partner');
+    $('outlet').innerHTML = opts([], 'Pilih partner dulu');
+    resetForm(); show('form');
+  } catch (e) { token = null; fail(e); }
+  $('btnLogin').disabled = false;
+};
+$('btnOut').onclick = () => { if (token) google.accounts.oauth2.revoke(token); location.reload(); };
+
+$('partner').onchange = () => {
+  $('outlet').innerHTML = opts(master.outlets.filter(o => o.partner === $('partner').value).map(o => o.outlet).sort(), 'Pilih outlet');
+};
+
+function segments() {
+  document.querySelectorAll('.seg[data-k]').forEach(el => {
+    el.innerHTML = '<button type="button">Ya</button><button type="button">Tidak</button>';
+    [...el.children].forEach(b => b.onclick = () => {
+      pick[el.dataset.k] = b.textContent;
+      [...el.children].forEach(x => x.className = x === b ? 'on' + (b.textContent === 'Tidak' ? ' no' : '') : '');
+    });
+  });
+}
+function resetForm() {
+  photos = []; pick = {}; visitId = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  ['outlet','posisi','kompNote','catatan','followup','file'].forEach(i => $(i).value = '');
+  segments(); thumbs();
+  $('produk').innerHTML = master.produk.map(p => `<div class="prod" data-kode="${esc(p.kode)}">
+    <div class="row"><input type="checkbox" class="ada" aria-label="${esc(p.nama)} tersedia"><span>${esc(p.nama)} (${esc(p.kode)})</span>
+    <input type="number" class="qty" min="0" inputmode="numeric" placeholder="Qty" disabled></div>
+    <label class="tester"><input type="checkbox" class="tst"> Tester ada</label></div>`).join('');
+  $('komp').innerHTML = master.komp.map(k => `<label class="komp"><input type="checkbox" value="${esc(k)}"> ${esc(k)}</label>`).join('');
+  document.querySelectorAll('.ada').forEach(c => c.onchange = () => { c.parentNode.querySelector('.qty').disabled = !c.checked; });
+}
+
+// Foto dikecilkan di HP (maks 1280px) supaya upload cepat
+function shrink(file) {
+  return new Promise((ok, no) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.8));
+    };
+    img.onerror = () => no(new Error('Foto tidak bisa dibaca.'));
+    img.src = url;
+  });
+}
+$('file').onchange = async () => {
+  const f = $('file').files[0]; $('file').value = '';
+  if (!f) return;
+  if (photos.length >= 4) return toast('Maksimal 4 foto.');
+  try { photos.push(await shrink(f)); thumbs(); } catch (e) { fail(e); }
+};
+function thumbs() {
+  $('thumbs').innerHTML = photos.map((p, i) => `<div><img src="${p}" alt="Foto ${i + 1}"><button type="button" data-i="${i}" aria-label="Hapus foto">×</button></div>`).join('');
+  $('thumbs').querySelectorAll('button').forEach(b => b.onclick = () => { photos.splice(+b.dataset.i, 1); thumbs(); });
+}
+
+$('btnSave').onclick = async () => {
+  const o = master.outlets.find(x => x.outlet === $('outlet').value && x.partner === $('partner').value);
+  if (!o) return toast('Pilih partner dan outlet dulu.');
+  if (!photos.length) return toast('Ambil minimal 1 foto.');
+  if (!pick.wobbler || !pick.susunan || !pick.batiste || !pick.pricetag) return toast('Jawab wobbler, susunan, Batiste, dan price tag.');
+  const produk = [...document.querySelectorAll('.prod')].map(d => {
+    const ada = d.querySelector('.ada').checked, q = d.querySelector('.qty').value;
+    return { kode: d.dataset.kode, ada, qty: ada ? q : 0, tester: d.querySelector('.tst').checked };
+  });
+  if (produk.some(p => p.ada && p.qty === '')) return toast('Isi qty untuk produk yang dicentang.');
+  produk.forEach(p => p.qty = Math.max(0, parseInt(p.qty, 10) || 0));
+
+  const login = signIn(); // sebelum await lain, supaya popup boleh muncul
+  $('btnSave').disabled = true; $('btnSave').textContent = 'Menyimpan...';
+  try {
+    await login;
+    if (!(await read('Visits!A:A')).some(r => r[0] === visitId)) {
+      const now = wib(), date = now.slice(0, 10);
+      const folder = await monthFolder(date.slice(0, 7));
+      const base = date.slice(2).replace(/-/g, '') + '_' + o.outlet.replace(/[^\w \-]/g, '');
+      const urls = await Promise.all(photos.map(async (p, i) =>
+        uploaded[p] || (uploaded[p] = await upload(p, `${base}_${i + 1}.jpg`, folder))));
+      const stok = produk.filter(p => p.ada).map(p => p.kode + '-' + p.qty).join(' ') || 'Kosong';
+      // RAW: teks tidak pernah dibaca sebagai rumus
+      await api(SHEETS() + 'Visits!A1:append?valueInputOption=RAW', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ values: [[visitId, now, date, me.email, me.name || me.email, o.partner, o.outlet, o.area,
+          pick.wobbler, pick.susunan, $('posisi').value, pick.pricetag, stok, $('catatan').value, $('followup').value,
+          urls.join('\n'), JSON.stringify(produk), pick.batiste,
+          [...document.querySelectorAll('#komp input:checked')].map(c => c.value).join(', '), $('kompNote').value]] })
+      });
+    }
+    uploaded = {}; resetForm(); scrollTo(0, 0); toast('Tersimpan ke Google Sheet dan Drive.');
+  } catch (e) { fail(e); }
+  $('btnSave').disabled = false; $('btnSave').textContent = 'Simpan kunjungan';
+};
+
+function parseProduk(s) { try { return JSON.parse(s || '[]'); } catch (e) { return []; } }
+function summarize(visitRows, outletRows, prodRows, bulan, partner, kompRows) {
+  const all = visitRows.filter(r => r[0]).map(r => ({
+    waktu: String(r[1]), tanggal: String(r[2]), pic: r[4], partner: r[5], outlet: r[6], area: r[7],
+    wobbler: r[8], susunan: r[9], pricetag: r[11], stok: r[12] || '', catatan: r[13] || '', followup: r[14] || '',
+    foto: String(r[15] || '').split('\n').filter(String), produk: parseProduk(r[16]), batiste: r[17] || '', komp: String(r[18] || '').split(', ').filter(Boolean), kompNote: r[19] || ''
+  }));
+  const data = all.filter(v => (!bulan || v.tanggal.slice(0, 7) === bulan) && (!partner || v.partner === partner))
+    .sort((a, b) => b.waktu.localeCompare(a.waktu));
+
+  // Kondisi toko = kunjungan TERAKHIR per outlet pada periode terpilih
+  const latest = {};
+  data.forEach(v => { if (!latest[v.outlet]) latest[v.outlet] = v; });
+  const toko = Object.values(latest);
+  const pct = (list, fn) => list.length ? Math.round(100 * list.filter(fn).length / list.length) : 0;
+  const skor = list => ({
+    toko: list.length,
+    wobbler: pct(list, v => v.wobbler === 'Ya'),
+    susunan: pct(list, v => v.susunan === 'Ya'),
+    pricetag: pct(list, v => v.pricetag === 'Ya'),
+    batiste: pct(list.filter(v => v.komp.includes('Batiste')), v => v.batiste === 'Ya')
+  });
+
+  const produk = prodRows.filter(r => r[0]).map(r => ({
+    kode: String(r[0]), nama: String(r[1]),
+    tersedia: pct(toko, v => v.produk.some(p => p.kode === String(r[0]) && p.ada && p.qty > 0)),
+    tester: pct(toko, v => v.produk.some(p => p.kode === String(r[0]) && p.tester))
+  }));
+
+  const outlets = outletRows.filter(r => r[1] && (!partner || r[0] === partner));
+  const perlu = toko.map(v => {
+    const masalah = [];
+    if (v.wobbler !== 'Ya') masalah.push('Wobbler belum terpasang');
+    if (v.susunan !== 'Ya') masalah.push('Susunan tidak sesuai');
+    if (v.komp.includes('Batiste') && v.batiste !== 'Ya') masalah.push('Tidak sebelah Batiste');
+    if (v.pricetag !== 'Ya') masalah.push('Price tag tidak ada');
+    v.produk.filter(p => p.ada && p.qty <= 2).forEach(p => masalah.push('Stok ' + p.kode + ' tinggal ' + p.qty));
+    if (!v.produk.some(p => p.ada && p.qty > 0)) masalah.push('Semua produk kosong');
+    return { outlet: v.outlet, tanggal: v.tanggal, masalah: masalah, followup: v.followup };
+  }).filter(x => x.masalah.length).sort((a, b) => b.masalah.length - a.masalah.length);
+
+  return {
+    bulanList: [...new Set(all.map(v => v.tanggal.slice(0, 7)))].sort().reverse(),
+    partnerList: [...new Set(outletRows.map(r => r[0]).filter(String))].sort(),
+    visit: data.length,
+    totalOutlet: outlets.length,
+    skor: skor(toko),
+    perPartner: [...new Set(toko.map(v => v.partner))].sort()
+      .map(p => Object.assign({ partner: p }, skor(toko.filter(v => v.partner === p)))),
+    produk: produk,
+    komp: kompRows.filter(r => r[0]).map(r => ({ nama: r[0], ada: pct(toko, v => v.komp.includes(r[0])) })),
+    perlu: perlu.slice(0, 50),
+    terbaru: data.slice(0, 20).map(v => ({ tanggal: v.tanggal, outlet: v.outlet, pic: v.pic, stok: v.stok, catatan: v.catatan, foto: v.foto }))
+  };
+}
+
+async function dashboard() {
+  const login = signIn();
+  show('dash');
+  $('out').innerHTML = '<div class="card">Memuat...</div>';
+  try {
+    await login;
+    const bulan = $('fBulan').value, partner = $('fPartner').value;
+    const [v, o, p, k] = await Promise.all([read('Visits!A2:T'), read('Outlet!A2:C'), read('Produk!A2:B'), read('Kompetitor!A2:A')]);
+    const d = summarize(v, o, p, bulan, partner, k);
+    $('fBulan').innerHTML = opts(d.bulanList, 'Semua bulan'); $('fBulan').value = bulan;
+    $('fPartner').innerHTML = opts(d.partnerList, 'Semua partner'); $('fPartner').value = partner;
+    render(d);
+  } catch (e) { $('out').innerHTML = ''; fail(e); }
+}
+function render(d) {
+  const kpi = (v, t) => `<div class="card"><b>${v}</b><span>${t}</span></div>`;
+  const bar = (t, v) => `<div>${esc(t)}: <b>${v}%</b><div class="bar"><i style="width:${v}%"></i></div></div>`;
+  const s = d.skor;
+  $('out').innerHTML = !d.visit ? '<div class="card">Belum ada kunjungan untuk filter ini.</div>' : `
+    <div class="kpis">${kpi(d.visit, 'Total kunjungan')}${kpi(s.toko + ' / ' + d.totalOutlet, 'Toko sudah divisit')}
+      ${kpi(s.wobbler + '%', 'Wobbler terpasang')}${kpi(s.susunan + '%', 'Susunan sesuai')}</div>
+    <div class="card"><h3>Produk tersedia (% toko)</h3>${d.produk.map(p => bar(p.nama, p.tersedia)).join('')}</div>
+    <div class="card"><h3>Tester tersedia (% toko)</h3>${d.produk.map(p => bar(p.nama, p.tester)).join('')}</div>
+    <div class="card"><h3>Posisi vs Batiste</h3>${bar('Sebelah Batiste (dari toko yang ada Batiste)', s.batiste)}</div>
+    <div class="card"><h3>Kompetitor ada di rak (% toko)</h3>${d.komp.map(k => bar(k.nama, k.ada)).join('')}</div>
+    <div class="card"><h3>Per partner</h3><table><tr><th>Partner</th><th>Toko</th><th>Wobbler</th><th>Susunan</th><th>Batiste</th><th>Price tag</th></tr>
+      ${d.perPartner.map(p => `<tr><td>${esc(p.partner)}</td><td>${p.toko}</td><td>${p.wobbler}%</td><td>${p.susunan}%</td><td>${p.batiste}%</td><td>${p.pricetag}%</td></tr>`).join('')}</table></div>
+    <div class="card"><h3>Perlu ditindaklanjuti</h3>${d.perlu.map(x => `<div class="item"><b>${esc(x.outlet)}</b> <small>${esc(x.tanggal)}</small>
+      <div class="warn">${x.masalah.map(esc).join(' · ')}</div>${x.followup ? '<div>FU: ' + esc(x.followup) + '</div>' : ''}</div>`).join('') || 'Semua toko aman.'}</div>
+    <div class="card"><h3>Kunjungan terbaru</h3>${d.terbaru.map(v => `<div class="item"><b>${esc(v.outlet)}</b> <small>${esc(v.tanggal)} · ${esc(v.pic)}</small>
+      <div>${esc(v.stok)}${v.catatan ? ' · ' + esc(v.catatan) : ''}</div>
+      ${v.foto.map((u, i) => /^https:\/\//.test(u) ? `<a href="${esc(u)}" rel="noopener">Foto ${i + 1}</a> ` : '').join('')}</div>`).join('')}</div>`;
+}
+$('tabDash').onclick = dashboard;
+$('tabForm').onclick = () => show('form');
+$('fBulan').onchange = $('fPartner').onchange = dashboard;

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link href="https://fonts.googleapis.com/css2?family=Marcellus&family=Cormorant+Garamond:wght@500;600&family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
+<title>Orinesia Store Visit</title>
+<style>
+:root{--g:#3F2D21;--bg:#EADDCD;--line:#DDDDDD;--bad:#C17A56;--mut:#6b5a4d;--sage:#A8AD8C}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:#040509;font:16px/1.45 "TT Chocolates",Jost,system-ui,sans-serif}
+header{background:var(--g);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:17px}
+main{max-width:640px;margin:0 auto;padding:12px 12px 90px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+h3{margin:0 0 10px;font-size:15px}
+label{display:block;font-size:13px;color:var(--mut);margin:8px 0 4px}
+input,select,textarea{width:100%;font:inherit;padding:11px;border:1px solid var(--line);border-radius:8px;background:#fff}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:8px;padding:11px 14px}
+.primary{width:100%;background:var(--g);border-color:var(--g);color:#fff;font-weight:600}
+button:disabled{opacity:.5}
+.seg{display:flex;gap:8px}.seg button{flex:1}
+.seg button.on{background:var(--g);border-color:var(--g);color:#fff}
+.seg button.on.no{background:var(--bad);border-color:var(--bad)}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.thumbs div{position:relative}.thumbs img{width:76px;height:76px;object-fit:cover;border-radius:8px}
+.thumbs button{position:absolute;top:-6px;right:-6px;padding:0 7px;border-radius:20px}
+.prod{border-top:1px solid var(--line);padding:10px 0}
+.prod .row{display:flex;align-items:center;gap:10px}
+.prod input[type=checkbox]{width:22px;height:22px;accent-color:var(--g)}
+.prod input[type=number]{width:90px;margin-left:auto}
+.komp{display:flex;gap:10px;align-items:center;font-size:15px;color:inherit}.komp input{width:22px;height:22px;accent-color:var(--g)}
+.tester{font-size:13px;color:var(--mut);display:flex;gap:8px;align-items:center;margin:6px 0 0 32px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid var(--line)}
+nav button{flex:1;border:0;border-radius:0;padding:16px}
+nav button.on{color:var(--g);font-weight:700;box-shadow:inset 0 3px var(--g)}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.kpis .card{margin:0}.kpis b{display:block;font-size:28px;color:var(--g)}.kpis span{font-size:13px;color:var(--mut)}
+.bar{height:8px;background:#ebe8e0;border-radius:6px;margin:4px 0 10px}.bar i{display:block;height:100%;background:var(--g);border-radius:6px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:7px 4px;border-bottom:1px solid var(--line)}
+.item{border-top:1px solid var(--line);padding:9px 0;font-size:14px}
+.item small{color:var(--mut)}.warn{color:#8f4f2f}
+.hide{display:none}
+#msg{position:fixed;left:12px;right:12px;bottom:72px;max-width:616px;margin:auto;background:#1d1c19;color:#fff;padding:12px;border-radius:8px}
+h3,header b,.kpis b{font-family:Marcellus,Georgia,serif;font-weight:400}
+header b{display:flex;align-items:center;gap:10px}header img{height:24px}
+.seg button.on{background:var(--sage);border-color:var(--sage);color:var(--g);font-weight:600}
+.seg button.on.no{background:var(--bad);border-color:var(--bad);color:#040509}
+.bar i{background:var(--sage)}nav button.on{box-shadow:inset 0 3px var(--bad)}
+header b span,.kpis span,.item>b,#login p:first-of-type{font-family:"Cormorant Garamond",Georgia,serif;font-weight:600}
+header b span{font-size:20px}.kpis span,.item>b,#login p:first-of-type{font-size:17px}
+h3{font-size:17px}
+</style>
+</head>
+<body>
+<header><b><img src="logo.png" alt="Orinesia"><span>Store Visit</span></b><span id="who"></span></header>
+<main>
+  <section id="login" class="card">
+    <h3>Masuk</h3>
+    <p>Pakai akun Google yang sudah didaftarkan admin.</p>
+    <p><button class="primary" id="btnLogin">Masuk dengan Google</button></p>
+  </section>
+
+  <section id="form" class="hide">
+    <div class="card">
+      <h3>1. Toko</h3>
+      <label for="partner">Partner</label><select id="partner"></select>
+      <label for="outlet">Outlet</label><select id="outlet"></select>
+    </div>
+    <div class="card">
+      <h3>2. Foto display (maks. 4)</h3>
+      <input id="file" type="file" accept="image/*" capture="environment">
+      <div class="thumbs" id="thumbs"></div>
+    </div>
+    <div class="card">
+      <h3>3. Cek display</h3>
+      <label>Wobbler terpasang?</label><div class="seg" data-k="wobbler"></div>
+      <label>Susunan sesuai?</label><div class="seg" data-k="susunan"></div>
+      <label>Sebelah Batiste?</label><div class="seg" data-k="batiste"></div>
+      <label>Price tag ada?</label><div class="seg" data-k="pricetag"></div>
+      <label for="posisi">Posisi display</label><input id="posisi" placeholder="cth: sebelah Batiste, rak shampoo">
+    </div>
+    <div class="card">
+      <h3>4. Produk yang tersedia</h3>
+      <div id="produk"></div>
+    </div>
+    <div class="card">
+      <h3>5. Produk kompetitor di rak</h3>
+      <div id="komp"></div>
+      <label for="kompNote">Catatan kompetitor (promo, harga, posisi)</label><textarea id="kompNote" rows="2"></textarea>
+    </div>
+    <div class="card">
+      <label for="catatan">Catatan kunjungan</label><textarea id="catatan" rows="3"></textarea>
+      <label for="followup">Follow up</label><input id="followup">
+    </div>
+    <button class="primary" id="btnSave">Simpan kunjungan</button>
+  </section>
+
+  <section id="dash" class="hide">
+    <div class="card seg"><select id="fBulan" aria-label="Bulan"></select><select id="fPartner" aria-label="Partner"></select></div>
+    <div id="out"></div>
+  </section>
+</main>
+<nav id="nav" class="hide">
+  <button id="tabForm" class="on">Input Visit</button><button id="tabDash">Dashboard</button><button id="btnOut">Keluar</button>
+</nav>
+<div id="msg" class="hide" role="status"></div>
+
+<script src="config.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="app.js"></script>
+</body>
+</html>
