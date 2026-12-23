@@ -285,7 +285,7 @@ function cari() {
   const list = master.outlets.filter(o => (!partner || o.partner === partner) &&
     kata.every(k => (o.outlet + ' ' + o.partner + ' ' + o.area).toLowerCase().includes(k)))
     .sort((a, b) => a.outlet.localeCompare(b.outlet));
-  $('hasil').innerHTML = list.slice(0, 30).map(o => `<button type="button" data-o="${esc(o.outlet)}">${esc(o.outlet)}<small>${esc([o.area, lalu((master.last || {})[o.outlet])].filter(Boolean).join(' · '))}</small></button>`).join('')
+  $('hasil').innerHTML = list.slice(0, 30).map(o => `<button type="button" data-o="${esc(o.outlet)}">${esc(o.outlet)}<small>${esc([o.area, master.last && lalu(master.last[o.outlet])].filter(Boolean).join(' · '))}</small></button>`).join('')
     + (list.length > 30 ? `<p>${list.length - 30} toko lagi, ketik lebih spesifik.</p>` : list.length ? '' : '<p>Toko tidak ditemukan.</p>');
 }
 let otomatis = false; // partner terisi dari hasil pencarian
@@ -295,7 +295,7 @@ $('hasil').onclick = e => {
   const o = master.outlets.find(x => x.outlet === b.dataset.o);
   otomatis = !$('partner').value || otomatis;
   $('partner').value = o.partner; $('outlet').value = $('q').value = o.outlet; $('hasil').innerHTML = ''; infoToko();
-  if (token && Date.now() < expires) loadMaster().then(() => { keep(); infoToko(); }).catch(() => {});
+  if (!master.last || (token && Date.now() < expires)) signIn().then(loadMaster).then(() => { keep(); infoToko(); }).catch(() => {});
 };
 
 // Login diingat di HP ini sampai tekan Keluar. Token Google berlaku 1 jam, diperbarui saat tombol ditekan.
