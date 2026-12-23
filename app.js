@@ -56,10 +56,10 @@ async function upload(dataUrl, name, folder) {
 }
 
 function show(v) {
-  ['login','form','fu','dash'].forEach(x => $(x).classList.toggle('hide', x !== v));
+  ['login','form','fu','plan'].forEach(x => $(x).classList.toggle('hide', x !== v));
   $('nav').classList.toggle('hide', v === 'login');
   $('tabForm').classList.toggle('on', v === 'form');
-  $('tabDash').classList.toggle('on', v === 'dash');
+  $('tabPlan').classList.toggle('on', v === 'plan');
   $('tabFu').classList.toggle('on', v === 'fu');
 }
 const opts = (list, first) => `<option value="">${esc(first)}</option>` + list.map(x => `<option>${esc(x)}</option>`).join('');
@@ -183,101 +183,64 @@ $('btnSave').onclick = async () => {
   $('btnSave').disabled = false; $('btnSave').textContent = 'Simpan kunjungan';
 };
 
-function parseProduk(s) { try { return JSON.parse(s || '[]'); } catch (e) { return []; } }
-function summarize(visitRows, outletRows, prodRows, bulan, partner, kompRows) {
-  const all = visitRows.filter(r => r[0]).map(r => ({
-    waktu: String(r[1]), tanggal: String(r[2]), pic: r[4], partner: r[5], outlet: r[6], area: r[7],
-    wobbler: r[8], susunan: r[9], pricetag: r[11], stok: r[12] || '', catatan: r[13] || '', followup: r[14] || '',
-    foto: String(r[15] || '').split('\n').filter(String), produk: parseProduk(r[16]), batiste: r[17] || '', komp: String(r[18] || '').split(', ').filter(Boolean), kompNote: r[19] || ''
-  }));
-  const data = all.filter(v => (!bulan || umur(v.tanggal) < Number(bulan)) && (!partner || v.partner === partner))
-    .sort((a, b) => b.waktu.localeCompare(a.waktu));
-
-  // Kondisi toko = kunjungan TERAKHIR per outlet pada periode terpilih
-  const latest = {};
-  data.forEach(v => { if (!latest[v.outlet]) latest[v.outlet] = v; });
-  const toko = Object.values(latest);
-  const pct = (list, fn) => list.length ? Math.round(100 * list.filter(fn).length / list.length) : 0;
-  const isi = toko.filter(v => v.wobbler); // kunjungan yang punya jawaban checklist (data lama tidak punya)
-  const skor = list => ({
-    toko: list.length,
-    wobbler: pct(list.filter(v => v.wobbler), v => v.wobbler === 'Ya'),
-    susunan: pct(list.filter(v => v.susunan), v => v.susunan === 'Ya'),
-    pricetag: pct(list.filter(v => v.pricetag), v => v.pricetag === 'Ya'),
-    batiste: pct(list.filter(v => v.komp.includes('Batiste')), v => v.batiste === 'Ya')
-  });
-
-  const produk = prodRows.filter(r => r[0]).map(r => ({
-    kode: String(r[0]), nama: String(r[1]),
-    tersedia: pct(isi, v => v.produk.some(p => p.kode === String(r[0]) && p.ada && p.qty > 0)),
-    tester: pct(isi, v => v.produk.some(p => p.kode === String(r[0]) && p.tester))
-  }));
-
-  const outlets = outletRows.filter(r => r[1] && (!partner || r[0] === partner));
-  const perlu = isi.map(v => {
-    const masalah = [];
-    if (v.wobbler !== 'Ya') masalah.push('Wobbler belum terpasang');
-    if (v.susunan !== 'Ya') masalah.push('Susunan tidak sesuai');
-    if (v.komp.includes('Batiste') && v.batiste !== 'Ya') masalah.push('Tidak sebelah Batiste');
-    if (v.pricetag !== 'Ya') masalah.push('Price tag tidak ada');
-    v.produk.filter(p => p.ada && p.qty <= 2).forEach(p => masalah.push('Stok ' + p.kode + ' tinggal ' + p.qty));
-    if (!v.produk.some(p => p.ada && p.qty > 0)) masalah.push('Semua produk kosong');
-    return { outlet: v.outlet, tanggal: v.tanggal, masalah: masalah, followup: v.followup };
-  }).filter(x => x.masalah.length).sort((a, b) => b.masalah.length - a.masalah.length);
-
-  return {
-    terakhir: terakhirPerToko(visitRows),
-    daftarToko: outlets.map(r => r[1]),
-    partnerList: [...new Set(outletRows.map(r => r[0]).filter(String))].sort(),
-    visit: data.length,
-    totalOutlet: outlets.length,
-    skor: skor(toko),
-    perPartner: [...new Set(toko.map(v => v.partner))].sort()
-      .map(p => Object.assign({ partner: p }, skor(toko.filter(v => v.partner === p)))),
-    produk: produk,
-    komp: kompRows.filter(r => r[0]).map(r => ({ nama: r[0], ada: pct(isi, v => v.komp.includes(r[0])) })),
-    perlu: perlu.slice(0, 50),
-    terbaru: data.slice(0, 20).map(v => ({ tanggal: v.tanggal, outlet: v.outlet, pic: v.pic, stok: v.stok, catatan: v.catatan, foto: v.foto }))
-  };
+// Tab Rencana: jadwal yang sudah disetujui di Sheet, rute Maps, dan kunjungan terakhir
+const tglPanjang = t => new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(t + 'T00:00:00Z'));
+// Google Maps di HP hanya menerima 3 titik singgah, jadi rute dipecah per 4 toko
+function ruteMaps(titik) {
+  const links = [];
+  for (let i = 0; i < titik.length; i += 4) {
+    const bagian = titik.slice(i, i + 4), q = new URLSearchParams({ api: '1', travelmode: 'driving', destination: bagian[bagian.length - 1] });
+    if (i) q.set('origin', titik[i - 1]); // bagian pertama mulai dari lokasi HP
+    if (bagian.length > 1) q.set('waypoints', bagian.slice(0, -1).join('|'));
+    links.push('https://www.google.com/maps/dir/?' + q);
+  }
+  return links;
 }
-
-async function dashboard() {
+const tombolToko = (o, info, kelas) => `<button type="button" class="toko ${kelas || ''}" data-o="${esc(o)}">${esc(o)}<small>${esc(info)}</small></button>`;
+function susunRencana(rencana, visits, outlets) {
+  const hari = hariIni(), per = {};
+  let tunggu = 0;
+  rencana.filter(r => r[1] && r[0] >= hari).forEach(r => {
+    if (r[9] === 'Menunggu approve') tunggu++;
+    if (r[9] === 'Rencana' || r[9] === 'Selesai') (per[r[0]] = per[r[0]] || []).push({ outlet: r[1], pic: r[2] || '', mall: r[6] || r[1], area: r[5] || '', selesai: r[9] === 'Selesai' });
+  });
+  const jadwal = Object.keys(per).sort().map(t => {
+    const titik = [...new Set(per[t].filter(x => !x.selesai).map(x => [x.mall, x.area].filter(Boolean).join(', ')))];
+    const rute = ruteMaps(titik);
+    return `<div class="card"><h3>${t === hari ? 'Hari ini' : esc(tglPanjang(t))}</h3>
+      ${per[t].map(x => tombolToko(x.outlet, [x.selesai ? '✓ sudah dikunjungi' : '', x.mall, x.pic].filter(Boolean).join(' · '), x.selesai ? 'selesai' : '')).join('')}
+      ${rute.map((u, i) => `<a class="rute" href="${esc(u)}" target="_blank" rel="noopener">Buka rute di Maps${rute.length > 1 ? ' (bagian ' + (i + 1) + ')' : ''}</a>`).join('')}</div>`;
+  }).join('');
+  const baru = visits.filter(r => r[0] && r[6] && umur(r[2]) >= 0 && umur(r[2]) < 7).sort((a, b) => String(b[1]).localeCompare(String(a[1])));
+  const lama = outlets.filter(r => r[1] && (r[4] === 'A' || r[4] === 'B') && r[7]).sort((a, b) => a[7].localeCompare(b[7])).slice(0, 5);
+  return (jadwal || '<div class="card">Belum ada rencana yang disetujui. Susun di tab Rencana pada Google Sheet.</div>')
+    + (tunggu ? `<div class="card">${tunggu} toko masih menunggu persetujuan.</div>` : '')
+    + `<div class="card"><h3>Kunjungan 7 hari terakhir</h3>${baru.map(r => `<div class="item"><b>${esc(r[6])}</b> <small>${esc(lalu({ tanggal: r[2] }))} · ${esc(r[4])}</small>
+      ${r[25] ? `<div class="warn">${esc(r[25])}</div>` : ''}
+      ${String(r[15] || '').split('\n').map((u, i) => /^https:\/\//.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">Foto ${i + 1}</a> ` : '').join('')}</div>`).join('') || 'Belum ada.'}</div>`
+    + `<div class="card"><h3>Paling lama belum didatangi</h3>${lama.map(r => tombolToko(r[1], lalu({ tanggal: r[7] }) + ' · kelas ' + r[4])).join('') || 'Belum ada data.'}</div>`;
+}
+async function rencana() {
   const login = signIn();
-  show('dash');
+  show('plan');
   $('out').innerHTML = '<div class="card">Memuat...</div>';
   try {
     await login;
-    const bulan = $('fBulan').value, partner = $('fPartner').value;
-    const [v, o, p, k] = await Promise.all([read('Visits!A2:T'), read('Outlet!A2:C'), read('Produk!A2:B'), read('Kompetitor!A2:A')]);
-    const d = summarize(v, o, p, bulan, partner, k);
-    $('fPartner').innerHTML = opts(d.partnerList, 'Semua partner'); $('fPartner').value = partner;
-    render(d);
+    const [r, v, o] = await Promise.all([read('Rencana!A2:J'), read('Visits!A2:AD'), read('Outlet!A2:H')]);
+    $('out').innerHTML = susunRencana(r, v, o);
   } catch (e) { $('out').innerHTML = ''; fail(e); }
 }
-function render(d) {
-  const kpi = (v, t) => `<div class="card"><b>${v}</b><span>${t}</span></div>`;
-  const bar = (t, v) => `<div>${esc(t)}: <b>${v}%</b><div class="bar"><i style="width:${v}%"></i></div></div>`;
-  const s = d.skor;
-  const riwayat = kartuTerakhir(d);
-  $('out').innerHTML = !d.visit ? '<div class="card">Belum ada kunjungan untuk filter ini.</div>' : `
-    <div class="kpis">${kpi(d.visit, 'Total kunjungan')}${kpi(s.toko + ' / ' + d.totalOutlet, 'Toko sudah divisit')}
-      ${kpi(s.wobbler + '%', 'Wobbler terpasang')}${kpi(s.susunan + '%', 'Susunan sesuai')}</div>
-    <div class="card"><h3>Produk tersedia (% toko)</h3>${d.produk.map(p => bar(p.nama, p.tersedia)).join('')}</div>
-    <div class="card"><h3>Tester tersedia (% toko)</h3>${d.produk.map(p => bar(p.nama, p.tester)).join('')}</div>
-    <div class="card"><h3>Posisi vs Batiste</h3>${bar('Sebelah Batiste (dari toko yang ada Batiste)', s.batiste)}</div>
-    <div class="card"><h3>Kompetitor ada di rak (% toko)</h3>${d.komp.map(k => bar(k.nama, k.ada)).join('')}</div>
-    <div class="card"><h3>Per partner</h3><table><tr><th>Partner</th><th>Toko</th><th>Wobbler</th><th>Susunan</th><th>Batiste</th><th>Price tag</th></tr>
-      ${d.perPartner.map(p => `<tr><td>${esc(p.partner)}</td><td>${p.toko}</td><td>${p.wobbler}%</td><td>${p.susunan}%</td><td>${p.batiste}%</td><td>${p.pricetag}%</td></tr>`).join('')}</table></div>
-    <div class="card"><h3>Perlu ditindaklanjuti</h3>${d.perlu.map(x => `<div class="item"><b>${esc(x.outlet)}</b> <small>${esc(x.tanggal)}</small>
-      <div class="warn">${x.masalah.map(esc).join(' · ')}</div>${x.followup ? '<div>FU: ' + esc(x.followup) + '</div>' : ''}</div>`).join('') || 'Semua toko aman.'}</div>
-    <div class="card"><h3>Kunjungan terbaru</h3>${d.terbaru.map(v => `<div class="item"><b>${esc(v.outlet)}</b> <small>${esc(v.tanggal)} · ${esc(v.pic)}</small>
-      <div>${esc(v.stok)}${v.catatan ? ' · ' + esc(v.catatan) : ''}</div>
-      ${v.foto.map((u, i) => /^https:\/\//.test(u) ? `<a href="${esc(u)}" rel="noopener">Foto ${i + 1}</a> ` : '').join('')}</div>`).join('')}</div>`;
-  $('out').insertAdjacentHTML('beforeend', riwayat);
-}
-$('tabDash').onclick = dashboard;
+// Ketuk toko di rencana = buka form dengan toko sudah terpilih
+$('out').onclick = e => {
+  const b = e.target.closest('button[data-o]'); if (!b) return;
+  const o = master.outlets.find(x => x.outlet === b.dataset.o);
+  if (!o) return toast('Toko tidak ada di daftar outlet.');
+  otomatis = true;
+  $('partner').value = o.partner; $('outlet').value = $('q').value = o.outlet; $('hasil').innerHTML = '';
+  show('form'); infoToko(); scrollTo(0, 0);
+};
+$('tabPlan').onclick = rencana;
 $('tabForm').onclick = () => show('form');
-$('fBulan').onchange = $('fPartner').onchange = dashboard;
 
 document.getElementById('today').textContent = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' }).format(new Date());
 
@@ -335,7 +298,7 @@ function umur(tanggal) { return Math.round((Date.parse(hariIni()) - Date.parse(t
 function temuanDari(j, produk, komp) {
   const t = [];
   if (j.wobbler === 'Tidak') t.push('Wobbler tidak ada');
-  if (j.susunan === 'Tidak') t.push('Susunan tidak sesuai');
+  if (j.susunan === 'Tidak') t.push('Produk kepisah');
   if (j.pricetag === 'Tidak') t.push('Price tag tidak ada');
   if (j.batiste === 'Tidak' && komp.includes('Batiste')) t.push('Tidak sebelah Batiste');
   produk.filter(p => p.ada && p.qty <= 2).forEach(p => t.push(p.qty ? 'Stok ' + p.kode + ' tinggal ' + p.qty : 'Stok ' + p.kode + ' habis'));
@@ -374,15 +337,6 @@ function infoToko() {
     ${v.status === 'Done' ? baris('Sudah difollow up', v.hasil || 'selesai') : ''}
     ${v.buka ? `<div class="warn"><b>${v.buka} follow up belum selesai</b>, cek tab Follow Up</div>` : ''}</div>`;
 }
-// Ringkasan kapan tiap toko terakhir didatangi (semua waktu, ikut filter partner)
-function kartuTerakhir(d) {
-  const ada = d.daftarToko.filter(o => d.terakhir[o]).sort((a, b) => d.terakhir[a].tanggal.localeCompare(d.terakhir[b].tanggal));
-  const hitung = (min, max) => ada.filter(o => { const n = umur(d.terakhir[o].tanggal); return n >= min && n < max; }).length;
-  const baris = [['Dalam 1 minggu', hitung(-1e9, 7)], ['1 minggu - 1 bulan lalu', hitung(7, 30)], ['1 - 3 bulan lalu', hitung(30, 90)], ['Lebih dari 3 bulan', hitung(90, 1e9)], ['Belum pernah', d.daftarToko.length - ada.length]];
-  return `<div class="card"><h3>Terakhir dikunjungi</h3><table>${baris.map(b => `<tr><td>${b[0]}</td><td><b>${b[1]}</b> toko</td></tr>`).join('')}</table>
-    ${ada.map(o => `<div class="item"><b>${esc(o)}</b> <small>${esc(lalu(d.terakhir[o]))} · ${esc(d.terakhir[o].tanggal)} · ${esc(d.terakhir[o].pic)}</small></div>`).join('')}</div>`;
-}
-
 // Tab Follow Up: daftar yang belum selesai, diisi dari HP
 const fuFoto = {};
 async function followUp() {

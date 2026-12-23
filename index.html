@@ -56,6 +56,8 @@ header b span small{display:block;font-family:Jost,system-ui,sans-serif;font-siz
 .harga{display:flex;gap:8px;margin-top:8px}.harga input{flex:1;min-width:0}
 #terakhir{margin:8px 0 0;font-size:14px}#terakhir:empty{display:none}
 .sebelum{background:#f7f1e9;border-radius:10px;padding:10px 12px}.sebelum b{font-weight:600}#fuList textarea{width:100%}nav button{padding:16px 4px}
+.toko{display:block;width:100%;text-align:left;margin-bottom:8px}.toko small{display:block;color:var(--mut)}.toko.selesai{opacity:.55}
+.rute{display:block;text-align:center;text-decoration:none;background:var(--g);color:#fff;border-radius:8px;padding:12px;margin-top:8px;font-weight:600}
 </style>
 </head>
 <body>
@@ -81,7 +83,7 @@ header b span small{display:block;font-family:Jost,system-ui,sans-serif;font-siz
     <div class="card">
       <h3>3. Cek display</h3>
       <label>Wobbler terpasang?</label><div class="seg" data-k="wobbler"></div>
-      <label>Susunan sesuai?</label><div class="seg" data-k="susunan"></div>
+      <label>Produk ngumpul (tidak kepisah)?</label><div class="seg" data-k="susunan"></div>
       <label>Sebelah Batiste?</label><div class="seg" data-k="batiste"></div>
       <label>Price tag ada?</label><div class="seg" data-k="pricetag"></div>
       <label for="posisi">Posisi display</label><input id="posisi" placeholder="cth: sebelah Batiste, rak shampoo">
@@ -103,20 +105,17 @@ header b span small{display:block;font-family:Jost,system-ui,sans-serif;font-siz
     <button class="primary" id="btnSave">Simpan kunjungan</button>
   </section>
 
-  <section id="dash" class="hide">
-    <div class="card seg"><select id="fBulan" aria-label="Periode"><option value="">Semua waktu</option><option value="7">1 minggu terakhir</option><option value="30">1 bulan terakhir</option><option value="90">3 bulan terakhir</option></select><select id="fPartner" aria-label="Partner"></select></div>
-    <div id="out"></div>
-  </section>
+  <section id="plan" class="hide"><div id="out"></div></section>
 
   <section id="fu" class="hide"><div id="fuList"></div></section>
 </main>
 <nav id="nav" class="hide">
-  <button id="tabForm" class="on">Input Visit</button><button id="tabFu">Follow Up</button><button id="tabDash">Dashboard</button><button id="btnOut">Keluar</button>
+  <button id="tabForm" class="on">Input Visit</button><button id="tabFu">Follow Up</button><button id="tabPlan">Rencana</button><button id="btnOut">Keluar</button>
 </nav>
 <div id="msg" class="hide" role="status"></div>
 
-<script src="config.js"></script>
+<script src="config.js?v=2"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
