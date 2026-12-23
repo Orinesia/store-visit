@@ -55,6 +55,7 @@ header b span small{display:block;font-family:Jost,system-ui,sans-serif;font-siz
 #hasil{max-height:280px;overflow-y:auto}#hasil button{display:block;width:100%;text-align:left;padding:11px;border:0;border-bottom:1px solid var(--line);background:#fff;font:inherit;color:inherit}#hasil small{display:block;opacity:.65}#hasil p{margin:8px 2px;opacity:.7}
 .harga{display:flex;gap:8px;margin-top:8px}.harga input{flex:1;min-width:0}
 #terakhir{margin:8px 0 0;font-size:14px}#terakhir:empty{display:none}
+.sebelum{background:#f7f1e9;border-radius:10px;padding:10px 12px}.sebelum b{font-weight:600}#fuList textarea{width:100%}nav button{padding:16px 4px}
 </style>
 </head>
 <body>
@@ -70,7 +71,7 @@ header b span small{display:block;font-family:Jost,system-ui,sans-serif;font-siz
     <div class="card">
       <h3>1. Toko</h3>
       <label for="partner">Partner</label><select id="partner"></select>
-      <label for="q">Outlet</label><input id="q" type="search" autocomplete="off" placeholder="Ketik nama toko, mall, atau kota"><input id="outlet" type="hidden"><div id="hasil"></div><p id="terakhir" role="status"></p>
+      <label for="q">Outlet</label><input id="q" type="search" autocomplete="off" placeholder="Ketik nama toko, mall, atau kota"><input id="outlet" type="hidden"><div id="hasil"></div><div id="terakhir" role="status"></div>
     </div>
     <div class="card">
       <h3>2. Foto display (maks. 4)</h3>
@@ -97,6 +98,7 @@ header b span small{display:block;font-family:Jost,system-ui,sans-serif;font-siz
     <div class="card">
       <label for="catatan">Catatan kunjungan</label><textarea id="catatan" rows="3"></textarea>
       <label for="followup">Follow up</label><input id="followup">
+      <label class="komp"><input type="checkbox" id="infoToko"> Sudah diinfokan ke tim toko</label>
     </div>
     <button class="primary" id="btnSave">Simpan kunjungan</button>
   </section>
@@ -105,9 +107,11 @@ header b span small{display:block;font-family:Jost,system-ui,sans-serif;font-siz
     <div class="card seg"><select id="fBulan" aria-label="Periode"><option value="">Semua waktu</option><option value="7">1 minggu terakhir</option><option value="30">1 bulan terakhir</option><option value="90">3 bulan terakhir</option></select><select id="fPartner" aria-label="Partner"></select></div>
     <div id="out"></div>
   </section>
+
+  <section id="fu" class="hide"><div id="fuList"></div></section>
 </main>
 <nav id="nav" class="hide">
-  <button id="tabForm" class="on">Input Visit</button><button id="tabDash">Dashboard</button><button id="btnOut">Keluar</button>
+  <button id="tabForm" class="on">Input Visit</button><button id="tabFu">Follow Up</button><button id="tabDash">Dashboard</button><button id="btnOut">Keluar</button>
 </nav>
 <div id="msg" class="hide" role="status"></div>
 

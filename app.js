@@ -56,10 +56,11 @@ async function upload(dataUrl, name, folder) {
 }
 
 function show(v) {
-  ['login','form','dash'].forEach(x => $(x).classList.toggle('hide', x !== v));
+  ['login','form','fu','dash'].forEach(x => $(x).classList.toggle('hide', x !== v));
   $('nav').classList.toggle('hide', v === 'login');
   $('tabForm').classList.toggle('on', v === 'form');
   $('tabDash').classList.toggle('on', v === 'dash');
+  $('tabFu').classList.toggle('on', v === 'fu');
 }
 const opts = (list, first) => `<option value="">${esc(first)}</option>` + list.map(x => `<option>${esc(x)}</option>`).join('');
 
@@ -69,7 +70,7 @@ async function loadMaster() {
     komp: k.map(r => r[0]).filter(Boolean),
     outlets: o.filter(r => r[1]).map(r => ({ partner: r[0], outlet: r[1], area: r[2] || '' })),
     produk: p.filter(r => r[0]).map(r => ({ kode: r[0], nama: r[1] || r[0] })),
-    last: terakhirPerToko(await read('Visits!A2:G'))
+    last: terakhirPerToko(await read('Visits!A2:AD')), v: 2
   };
 }
 
@@ -103,6 +104,7 @@ function segments() {
 function resetForm() {
   photos = []; pick = {}; visitId = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
   ['q','outlet','posisi','kompNote','catatan','followup','file'].forEach(i => $(i).value = '');
+  $('infoToko').checked = false;
   segments(); thumbs(); kfoto = ''; $('fileKomp').value = ''; thumbKomp();
   $('produk').innerHTML = master.produk.map(p => `<div class="prod" data-kode="${esc(p.kode)}">
     <div class="row"><input type="checkbox" class="ada" aria-label="${esc(p.nama)} tersedia"><span>${esc(p.nama)} (${esc(p.kode)})</span>
@@ -163,17 +165,19 @@ $('btnSave').onclick = async () => {
         uploaded[p] || (uploaded[p] = await upload(p, `${base}_${i + 1}.jpg`, folder))));
       const kompUrl = kfoto ? (uploaded[kfoto] || (uploaded[kfoto] = await upload(kfoto, `${base}_kompetitor.jpg`, folder))) : '';
       const harga = produk.filter(p => p.harga || p.promo).map(p => p.kode + ' ' + (p.harga || '-') + (p.promo ? ' (promo ' + p.promo + ')' : '')).join('; ');
+      const temuan = temuanDari(pick, produk, [...document.querySelectorAll('#komp input:checked')].map(c => c.value));
+      const catatan = catatanLengkap(temuan, produk, $('catatan').value);
       const stok = produk.filter(p => p.ada).map(p => p.kode + '-' + p.qty).join(' ') || 'Kosong';
       // RAW: teks tidak pernah dibaca sebagai rumus
       await api(SHEETS() + 'Visits!A1:append?valueInputOption=RAW', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ values: [[visitId, now, date, me.email, me.name || me.email, o.partner, o.outlet, o.area,
-          pick.wobbler, pick.susunan, $('posisi').value, pick.pricetag, stok, $('catatan').value, $('followup').value,
+          pick.wobbler, pick.susunan, $('posisi').value, pick.pricetag, stok, catatan, $('followup').value,
           urls.join('\n'), JSON.stringify(produk), pick.batiste,
-          [...document.querySelectorAll('#komp input:checked')].map(c => c.value).join(', '), $('kompNote').value, '', '', '', harga, kompUrl]] })
+          [...document.querySelectorAll('#komp input:checked')].map(c => c.value).join(', '), $('kompNote').value, '', '', '', harga, kompUrl, temuan.join('; '), $('infoToko').checked ? 'Ya' : 'Tidak']] })
       });
     }
-    if (master.last) { const o = master.outlets.find(x => x.outlet === $('outlet').value); if (o) { master.last[o.outlet] = { tanggal: hariIni(), pic: me.name || me.email }; keep(); } }
+    if (master.last) { master.last = Object.assign(master.last, terakhirPerToko(await read('Visits!A2:AD').catch(() => []))); keep(); }
     uploaded = {}; resetForm(); infoToko(); scrollTo(0, 0); toast('Tersimpan ke Google Sheet dan Drive.');
   } catch (e) { fail(e); }
   $('btnSave').disabled = false; $('btnSave').textContent = 'Simpan kunjungan';
@@ -295,7 +299,7 @@ $('hasil').onclick = e => {
   const o = master.outlets.find(x => x.outlet === b.dataset.o);
   otomatis = !$('partner').value || otomatis;
   $('partner').value = o.partner; $('outlet').value = $('q').value = o.outlet; $('hasil').innerHTML = ''; infoToko();
-  if (!master.last || (token && Date.now() < expires)) signIn().then(loadMaster).then(() => { keep(); infoToko(); }).catch(() => {});
+  signIn().then(loadMaster).then(() => { keep(); infoToko(); }).catch(fail);
 };
 
 // Login diingat di HP ini sampai tekan Keluar. Token Google berlaku 1 jam, diperbarui saat tombol ditekan.
@@ -326,9 +330,32 @@ $('fileKomp').onchange = async () => {
 
 function hariIni() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date()); }
 function umur(tanggal) { return Math.round((Date.parse(hariIni()) - Date.parse(tanggal)) / 864e5); }
+// Temuan yang perlu dibereskan, dihitung dari isian kunjungan
+function temuanDari(j, produk, komp) {
+  const t = [];
+  if (j.wobbler === 'Tidak') t.push('Wobbler tidak ada');
+  if (j.susunan === 'Tidak') t.push('Susunan tidak sesuai');
+  if (j.pricetag === 'Tidak') t.push('Price tag tidak ada');
+  if (j.batiste === 'Tidak' && komp.includes('Batiste')) t.push('Tidak sebelah Batiste');
+  produk.filter(p => p.ada && p.qty <= 2).forEach(p => t.push(p.qty ? 'Stok ' + p.kode + ' tinggal ' + p.qty : 'Stok ' + p.kode + ' habis'));
+  if (!produk.some(p => p.ada && p.qty > 0)) t.push('Semua produk kosong');
+  return t;
+}
+function catatanLengkap(temuan, produk, catatan) {
+  const t = temuan.slice(), kosong = produk.filter(p => !p.ada).map(p => p.kode);
+  if (kosong.length && kosong.length < produk.length) t.push('Produk tidak ada: ' + kosong.join(', '));
+  return [t.length ? 'Temuan: ' + t.join('; ') : '', catatan].filter(Boolean).join('\n');
+}
+const belumBeres = r => r[0] && r[22] !== 'Done' && (r[14] || r[25]);
 function terakhirPerToko(rows) {
-  const m = {};
-  rows.forEach(r => { const t = String(r[2] || ''), o = r[6]; if (r[0] && o && t && (!m[o] || t > m[o].tanggal)) m[o] = { tanggal: t, pic: r[4] || '' }; });
+  const m = {}, buka = {};
+  rows.forEach(r => {
+    const t = String(r[2] || ''), w = String(r[1] || t), o = r[6];
+    if (!r[0] || !o || !t) return;
+    if (belumBeres(r)) buka[o] = (buka[o] || 0) + 1;
+    if (!m[o] || w >= m[o].waktu) m[o] = { waktu: w, tanggal: t, pic: r[4] || '', catatan: r[13] || '', followup: r[14] || '', status: r[22] || '', temuan: r[25] || '', hasil: r[27] || '' };
+  });
+  Object.keys(m).forEach(o => m[o].buka = buka[o] || 0);
   return m;
 }
 function lalu(v) {
@@ -338,7 +365,13 @@ function lalu(v) {
 }
 function infoToko() {
   const o = $('outlet').value, v = master && master.last && master.last[o];
-  $('terakhir').textContent = !o || !master.last ? '' : v ? `Terakhir dikunjungi ${lalu(v)} (${v.tanggal}) oleh ${v.pic}` : 'Belum pernah dikunjungi';
+  if (!o || !master.last) { $('terakhir').innerHTML = ''; return; }
+  if (!v) { $('terakhir').innerHTML = '<div class="sebelum">Belum pernah dikunjungi</div>'; return; }
+  const baris = (judul, isi, kelas) => isi ? `<div class="${kelas || ''}"><b>${judul}:</b> ${esc(isi)}</div>` : '';
+  $('terakhir').innerHTML = `<div class="sebelum"><div>Terakhir dikunjungi ${esc(lalu(v))} (${esc(v.tanggal)}) oleh ${esc(v.pic)}</div>
+    ${baris('Temuan', v.temuan, 'warn')}${baris('Catatan', String(v.catatan || '').replace(/^Temuan: .*\n?/, ''))}${baris('Follow up', v.followup)}
+    ${v.status === 'Done' ? baris('Sudah difollow up', v.hasil || 'selesai') : ''}
+    ${v.buka ? `<div class="warn"><b>${v.buka} follow up belum selesai</b>, cek tab Follow Up</div>` : ''}</div>`;
 }
 // Ringkasan kapan tiap toko terakhir didatangi (semua waktu, ikut filter partner)
 function kartuTerakhir(d) {
@@ -348,3 +381,56 @@ function kartuTerakhir(d) {
   return `<div class="card"><h3>Terakhir dikunjungi</h3><table>${baris.map(b => `<tr><td>${b[0]}</td><td><b>${b[1]}</b> toko</td></tr>`).join('')}</table>
     ${ada.map(o => `<div class="item"><b>${esc(o)}</b> <small>${esc(lalu(d.terakhir[o]))} · ${esc(d.terakhir[o].tanggal)} · ${esc(d.terakhir[o].pic)}</small></div>`).join('')}</div>`;
 }
+
+// Tab Follow Up: daftar yang belum selesai, diisi dari HP
+const fuFoto = {};
+async function followUp() {
+  const login = signIn();
+  show('fu');
+  $('fuList').innerHTML = '<div class="card">Memuat...</div>';
+  try {
+    await login;
+    const rows = (await read('Visits!A2:AD')).filter(belumBeres).sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+    $('fuList').innerHTML = !rows.length ? '<div class="card">Tidak ada follow up yang belum selesai.</div>' : rows.map(r => `<div class="card" data-id="${esc(r[0])}">
+      <h3>${esc(r[6])}</h3><small>${esc(lalu({ tanggal: r[2] }))} · ${esc(r[2])} · ${esc(r[4])}</small>
+      ${r[25] ? `<div class="warn">${esc(r[25])}</div>` : ''}${r[14] ? `<div><b>Follow up:</b> ${esc(r[14])}</div>` : ''}
+      <label>Hasil follow up<textarea class="hasilFu" rows="2" placeholder="cth: wobbler sudah dipasang"></textarea></label>
+      <label class="komp"><input type="checkbox" class="infoFu"${r[26] === 'Ya' ? ' checked' : ''}> Sudah diinfokan ke tim toko</label>
+      <label>Foto bukti (opsional)<input type="file" class="fotoFu" accept="image/*"></label>
+      <button type="button" class="primary">Sudah difollow up</button></div>`).join('');
+    $('fuList').querySelectorAll('.card[data-id]').forEach(el => {
+      const id = el.dataset.id;
+      delete fuFoto[id];
+      el.querySelector('.fotoFu').onchange = async e => {
+        const f = e.target.files[0]; if (!f) return;
+        try { fuFoto[id] = await shrink(f); } catch (err) { fail(err); }
+      };
+      el.querySelector('button').onclick = () => selesaiFu(el, id);
+    });
+  } catch (e) { $('fuList').innerHTML = ''; fail(e); }
+}
+async function selesaiFu(el, id) {
+  const hasil = el.querySelector('.hasilFu').value.trim(), btn = el.querySelector('button');
+  if (!hasil) return toast('Isi hasil follow up dulu.');
+  const login = signIn();
+  btn.disabled = true; btn.textContent = 'Menyimpan...';
+  try {
+    await login;
+    const rows = await read('Visits!A1:AD'), i = rows.findIndex(r => r[0] === id);
+    if (i < 0) throw new Error('Data kunjungannya sudah tidak ada di Sheet.');
+    const n = i + 1, today = hariIni();
+    const foto = fuFoto[id] ? await upload(fuFoto[id], `${today.slice(2).replace(/-/g, '')}_${String(rows[i][6]).replace(/[^\w \-]/g, '')}_followup.jpg`, await monthFolder(today.slice(0, 7))) : '';
+    await api(SHEETS().replace(/\/values\/$/, '/values:batchUpdate'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ valueInputOption: 'RAW', data: [
+        { range: 'Visits!U' + n, values: [[rows[i][20] || me.name || me.email]] },
+        { range: 'Visits!W' + n, values: [['Done']] },
+        { range: `Visits!AA${n}:AD${n}`, values: [[el.querySelector('.infoFu').checked ? 'Ya' : 'Tidak', hasil, today + ' · ' + (me.name || me.email), foto]] }
+      ] })
+    });
+    delete fuFoto[id]; el.remove(); toast('Follow up tersimpan di Google Sheet.');
+    if (!$('fuList').children.length) $('fuList').innerHTML = '<div class="card">Tidak ada follow up yang belum selesai.</div>';
+    loadMaster().then(() => { keep(); infoToko(); }).catch(() => {});
+  } catch (e) { fail(e); btn.disabled = false; btn.textContent = 'Sudah difollow up'; }
+}
+$('tabFu').onclick = followUp;
