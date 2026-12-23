@@ -68,7 +68,8 @@ async function loadMaster() {
   master = {
     komp: k.map(r => r[0]).filter(Boolean),
     outlets: o.filter(r => r[1]).map(r => ({ partner: r[0], outlet: r[1], area: r[2] || '' })),
-    produk: p.filter(r => r[0]).map(r => ({ kode: r[0], nama: r[1] || r[0] }))
+    produk: p.filter(r => r[0]).map(r => ({ kode: r[0], nama: r[1] || r[0] })),
+    last: terakhirPerToko(await read('Visits!A2:G'))
   };
 }
 
@@ -172,7 +173,8 @@ $('btnSave').onclick = async () => {
           [...document.querySelectorAll('#komp input:checked')].map(c => c.value).join(', '), $('kompNote').value, '', '', '', harga, kompUrl]] })
       });
     }
-    uploaded = {}; resetForm(); scrollTo(0, 0); toast('Tersimpan ke Google Sheet dan Drive.');
+    if (master.last) { const o = master.outlets.find(x => x.outlet === $('outlet').value); if (o) { master.last[o.outlet] = { tanggal: hariIni(), pic: me.name || me.email }; keep(); } }
+    uploaded = {}; resetForm(); infoToko(); scrollTo(0, 0); toast('Tersimpan ke Google Sheet dan Drive.');
   } catch (e) { fail(e); }
   $('btnSave').disabled = false; $('btnSave').textContent = 'Simpan kunjungan';
 };
@@ -184,7 +186,7 @@ function summarize(visitRows, outletRows, prodRows, bulan, partner, kompRows) {
     wobbler: r[8], susunan: r[9], pricetag: r[11], stok: r[12] || '', catatan: r[13] || '', followup: r[14] || '',
     foto: String(r[15] || '').split('\n').filter(String), produk: parseProduk(r[16]), batiste: r[17] || '', komp: String(r[18] || '').split(', ').filter(Boolean), kompNote: r[19] || ''
   }));
-  const data = all.filter(v => (!bulan || v.tanggal.slice(0, 7) === bulan) && (!partner || v.partner === partner))
+  const data = all.filter(v => (!bulan || umur(v.tanggal) < Number(bulan)) && (!partner || v.partner === partner))
     .sort((a, b) => b.waktu.localeCompare(a.waktu));
 
   // Kondisi toko = kunjungan TERAKHIR per outlet pada periode terpilih
@@ -219,7 +221,8 @@ function summarize(visitRows, outletRows, prodRows, bulan, partner, kompRows) {
   }).filter(x => x.masalah.length).sort((a, b) => b.masalah.length - a.masalah.length);
 
   return {
-    bulanList: [...new Set(all.map(v => v.tanggal.slice(0, 7)))].sort().reverse(),
+    terakhir: terakhirPerToko(visitRows),
+    daftarToko: outlets.map(r => r[1]),
     partnerList: [...new Set(outletRows.map(r => r[0]).filter(String))].sort(),
     visit: data.length,
     totalOutlet: outlets.length,
@@ -242,7 +245,6 @@ async function dashboard() {
     const bulan = $('fBulan').value, partner = $('fPartner').value;
     const [v, o, p, k] = await Promise.all([read('Visits!A2:T'), read('Outlet!A2:C'), read('Produk!A2:B'), read('Kompetitor!A2:A')]);
     const d = summarize(v, o, p, bulan, partner, k);
-    $('fBulan').innerHTML = opts(d.bulanList, 'Semua bulan'); $('fBulan').value = bulan;
     $('fPartner').innerHTML = opts(d.partnerList, 'Semua partner'); $('fPartner').value = partner;
     render(d);
   } catch (e) { $('out').innerHTML = ''; fail(e); }
@@ -251,6 +253,7 @@ function render(d) {
   const kpi = (v, t) => `<div class="card"><b>${v}</b><span>${t}</span></div>`;
   const bar = (t, v) => `<div>${esc(t)}: <b>${v}%</b><div class="bar"><i style="width:${v}%"></i></div></div>`;
   const s = d.skor;
+  const riwayat = kartuTerakhir(d);
   $('out').innerHTML = !d.visit ? '<div class="card">Belum ada kunjungan untuk filter ini.</div>' : `
     <div class="kpis">${kpi(d.visit, 'Total kunjungan')}${kpi(s.toko + ' / ' + d.totalOutlet, 'Toko sudah divisit')}
       ${kpi(s.wobbler + '%', 'Wobbler terpasang')}${kpi(s.susunan + '%', 'Susunan sesuai')}</div>
@@ -265,6 +268,7 @@ function render(d) {
     <div class="card"><h3>Kunjungan terbaru</h3>${d.terbaru.map(v => `<div class="item"><b>${esc(v.outlet)}</b> <small>${esc(v.tanggal)} · ${esc(v.pic)}</small>
       <div>${esc(v.stok)}${v.catatan ? ' · ' + esc(v.catatan) : ''}</div>
       ${v.foto.map((u, i) => /^https:\/\//.test(u) ? `<a href="${esc(u)}" rel="noopener">Foto ${i + 1}</a> ` : '').join('')}</div>`).join('')}</div>`;
+  $('out').insertAdjacentHTML('beforeend', riwayat);
 }
 $('tabDash').onclick = dashboard;
 $('tabForm').onclick = () => show('form');
@@ -276,11 +280,12 @@ document.getElementById('today').textContent = new Intl.DateTimeFormat('id-ID', 
 function cari() {
   if (!master) return;
   const kata = $('q').value.toLowerCase().split(/\s+/).filter(Boolean), partner = $('partner').value;
+  infoToko();
   if ($('outlet').value || (!kata.length && !partner)) { $('hasil').innerHTML = ''; return; }
   const list = master.outlets.filter(o => (!partner || o.partner === partner) &&
     kata.every(k => (o.outlet + ' ' + o.partner + ' ' + o.area).toLowerCase().includes(k)))
     .sort((a, b) => a.outlet.localeCompare(b.outlet));
-  $('hasil').innerHTML = list.slice(0, 30).map(o => `<button type="button" data-o="${esc(o.outlet)}">${esc(o.outlet)}<small>${esc(o.area)}</small></button>`).join('')
+  $('hasil').innerHTML = list.slice(0, 30).map(o => `<button type="button" data-o="${esc(o.outlet)}">${esc(o.outlet)}<small>${esc([o.area, lalu((master.last || {})[o.outlet])].filter(Boolean).join(' · '))}</small></button>`).join('')
     + (list.length > 30 ? `<p>${list.length - 30} toko lagi, ketik lebih spesifik.</p>` : list.length ? '' : '<p>Toko tidak ditemukan.</p>');
 }
 let otomatis = false; // partner terisi dari hasil pencarian
@@ -289,7 +294,8 @@ $('hasil').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const o = master.outlets.find(x => x.outlet === b.dataset.o);
   otomatis = !$('partner').value || otomatis;
-  $('partner').value = o.partner; $('outlet').value = $('q').value = o.outlet; $('hasil').innerHTML = '';
+  $('partner').value = o.partner; $('outlet').value = $('q').value = o.outlet; $('hasil').innerHTML = ''; infoToko();
+  if (token && Date.now() < expires) loadMaster().then(() => { keep(); infoToko(); }).catch(() => {});
 };
 
 // Login diingat di HP ini sampai tekan Keluar. Token Google berlaku 1 jam, diperbarui saat tombol ditekan.
@@ -317,3 +323,28 @@ $('fileKomp').onchange = async () => {
   if (!f) return;
   try { kfoto = await shrink(f); thumbKomp(); } catch (e) { fail(e); }
 };
+
+function hariIni() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date()); }
+function umur(tanggal) { return Math.round((Date.parse(hariIni()) - Date.parse(tanggal)) / 864e5); }
+function terakhirPerToko(rows) {
+  const m = {};
+  rows.forEach(r => { const t = String(r[2] || ''), o = r[6]; if (r[0] && o && t && (!m[o] || t > m[o].tanggal)) m[o] = { tanggal: t, pic: r[4] || '' }; });
+  return m;
+}
+function lalu(v) {
+  if (!v) return 'belum pernah dikunjungi';
+  const n = umur(v.tanggal);
+  return n <= 0 ? 'hari ini' : n === 1 ? 'kemarin' : n < 7 ? n + ' hari lalu' : n < 30 ? Math.floor(n / 7) + ' minggu lalu' : n < 365 ? Math.floor(n / 30) + ' bulan lalu' : 'lebih dari 1 tahun lalu';
+}
+function infoToko() {
+  const o = $('outlet').value, v = master && master.last && master.last[o];
+  $('terakhir').textContent = !o || !master.last ? '' : v ? `Terakhir dikunjungi ${lalu(v)} (${v.tanggal}) oleh ${v.pic}` : 'Belum pernah dikunjungi';
+}
+// Ringkasan kapan tiap toko terakhir didatangi (semua waktu, ikut filter partner)
+function kartuTerakhir(d) {
+  const ada = d.daftarToko.filter(o => d.terakhir[o]).sort((a, b) => d.terakhir[a].tanggal.localeCompare(d.terakhir[b].tanggal));
+  const hitung = (min, max) => ada.filter(o => { const n = umur(d.terakhir[o].tanggal); return n >= min && n < max; }).length;
+  const baris = [['Dalam 1 minggu', hitung(-1e9, 7)], ['1 minggu - 1 bulan lalu', hitung(7, 30)], ['1 - 3 bulan lalu', hitung(30, 90)], ['Lebih dari 3 bulan', hitung(90, 1e9)], ['Belum pernah', d.daftarToko.length - ada.length]];
+  return `<div class="card"><h3>Terakhir dikunjungi</h3><table>${baris.map(b => `<tr><td>${b[0]}</td><td><b>${b[1]}</b> toko</td></tr>`).join('')}</table>
+    ${ada.map(o => `<div class="item"><b>${esc(o)}</b> <small>${esc(lalu(d.terakhir[o]))} · ${esc(d.terakhir[o].tanggal)} · ${esc(d.terakhir[o].pic)}</small></div>`).join('')}</div>`;
+}
