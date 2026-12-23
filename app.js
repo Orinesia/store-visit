@@ -198,22 +198,23 @@ function summarize(visitRows, outletRows, prodRows, bulan, partner, kompRows) {
   data.forEach(v => { if (!latest[v.outlet]) latest[v.outlet] = v; });
   const toko = Object.values(latest);
   const pct = (list, fn) => list.length ? Math.round(100 * list.filter(fn).length / list.length) : 0;
+  const isi = toko.filter(v => v.wobbler); // kunjungan yang punya jawaban checklist (data lama tidak punya)
   const skor = list => ({
     toko: list.length,
-    wobbler: pct(list, v => v.wobbler === 'Ya'),
-    susunan: pct(list, v => v.susunan === 'Ya'),
-    pricetag: pct(list, v => v.pricetag === 'Ya'),
+    wobbler: pct(list.filter(v => v.wobbler), v => v.wobbler === 'Ya'),
+    susunan: pct(list.filter(v => v.susunan), v => v.susunan === 'Ya'),
+    pricetag: pct(list.filter(v => v.pricetag), v => v.pricetag === 'Ya'),
     batiste: pct(list.filter(v => v.komp.includes('Batiste')), v => v.batiste === 'Ya')
   });
 
   const produk = prodRows.filter(r => r[0]).map(r => ({
     kode: String(r[0]), nama: String(r[1]),
-    tersedia: pct(toko, v => v.produk.some(p => p.kode === String(r[0]) && p.ada && p.qty > 0)),
-    tester: pct(toko, v => v.produk.some(p => p.kode === String(r[0]) && p.tester))
+    tersedia: pct(isi, v => v.produk.some(p => p.kode === String(r[0]) && p.ada && p.qty > 0)),
+    tester: pct(isi, v => v.produk.some(p => p.kode === String(r[0]) && p.tester))
   }));
 
   const outlets = outletRows.filter(r => r[1] && (!partner || r[0] === partner));
-  const perlu = toko.map(v => {
+  const perlu = isi.map(v => {
     const masalah = [];
     if (v.wobbler !== 'Ya') masalah.push('Wobbler belum terpasang');
     if (v.susunan !== 'Ya') masalah.push('Susunan tidak sesuai');
@@ -234,7 +235,7 @@ function summarize(visitRows, outletRows, prodRows, bulan, partner, kompRows) {
     perPartner: [...new Set(toko.map(v => v.partner))].sort()
       .map(p => Object.assign({ partner: p }, skor(toko.filter(v => v.partner === p)))),
     produk: produk,
-    komp: kompRows.filter(r => r[0]).map(r => ({ nama: r[0], ada: pct(toko, v => v.komp.includes(r[0])) })),
+    komp: kompRows.filter(r => r[0]).map(r => ({ nama: r[0], ada: pct(isi, v => v.komp.includes(r[0])) })),
     perlu: perlu.slice(0, 50),
     terbaru: data.slice(0, 20).map(v => ({ tanggal: v.tanggal, outlet: v.outlet, pic: v.pic, stok: v.stok, catatan: v.catatan, foto: v.foto }))
   };
@@ -346,7 +347,7 @@ function catatanLengkap(temuan, produk, catatan) {
   if (kosong.length && kosong.length < produk.length) t.push('Produk tidak ada: ' + kosong.join(', '));
   return [t.length ? 'Temuan: ' + t.join('; ') : '', catatan].filter(Boolean).join('\n');
 }
-const belumBeres = r => r[0] && r[22] !== 'Done' && (r[14] || r[25]);
+const belumBeres = r => r[0] && r[22] !== 'Done' && r[22] !== 'Arsip' && (r[14] || r[25]);
 function terakhirPerToko(rows) {
   const m = {}, buka = {};
   rows.forEach(r => {
