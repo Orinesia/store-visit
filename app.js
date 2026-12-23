@@ -183,20 +183,9 @@ $('btnSave').onclick = async () => {
   $('btnSave').disabled = false; $('btnSave').textContent = 'Simpan kunjungan';
 };
 
-// Tab Rencana: jadwal yang sudah disetujui di Sheet, rute Maps, dan kunjungan terakhir
+// Tab Rencana: jadwal yang sudah disetujui di Sheet dan kunjungan terakhir
 const tglPanjang = t => new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(t + 'T00:00:00Z'));
-// Google Maps di HP hanya menerima 3 titik singgah, jadi rute dipecah per 4 toko
-function ruteMaps(titik) {
-  const links = [];
-  for (let i = 0; i < titik.length; i += 4) {
-    const bagian = titik.slice(i, i + 4), q = new URLSearchParams({ api: '1', travelmode: 'driving', destination: bagian[bagian.length - 1] });
-    if (i) q.set('origin', titik[i - 1]); // bagian pertama mulai dari lokasi HP
-    if (bagian.length > 1) q.set('waypoints', bagian.slice(0, -1).join('|'));
-    links.push('https://www.google.com/maps/dir/?' + q);
-  }
-  return links;
-}
-const tombolToko = (o, info, kelas) => `<button type="button" class="toko ${kelas || ''}" data-o="${esc(o)}">${esc(o)}<small>${esc(info)}</small></button>`;
+const tombolToko = (o, info, kelas) => `<button type="button" class="toko ${kelas || ''}" data-o="${esc(o)}"><span>${esc(o)}</span><small>${esc(info)}</small></button>`;
 function susunRencana(rencana, visits, outlets) {
   const hari = hariIni(), per = {};
   let tunggu = 0;
@@ -205,11 +194,8 @@ function susunRencana(rencana, visits, outlets) {
     if (r[9] === 'Rencana' || r[9] === 'Selesai') (per[r[0]] = per[r[0]] || []).push({ outlet: r[1], pic: r[2] || '', mall: r[6] || r[1], area: r[5] || '', selesai: r[9] === 'Selesai' });
   });
   const jadwal = Object.keys(per).sort().map(t => {
-    const titik = [...new Set(per[t].filter(x => !x.selesai).map(x => [x.mall, x.area].filter(Boolean).join(', ')))];
-    const rute = ruteMaps(titik);
     return `<div class="card"><h3>${t === hari ? 'Hari ini' : esc(tglPanjang(t))}</h3>
-      ${per[t].map(x => tombolToko(x.outlet, [x.selesai ? '✓ sudah dikunjungi' : '', x.mall, x.pic].filter(Boolean).join(' · '), x.selesai ? 'selesai' : '')).join('')}
-      ${rute.map((u, i) => `<a class="rute" href="${esc(u)}" target="_blank" rel="noopener">Buka rute di Maps${rute.length > 1 ? ' (bagian ' + (i + 1) + ')' : ''}</a>`).join('')}</div>`;
+      ${per[t].map(x => tombolToko(x.outlet, x.selesai ? '✓' : x.pic, x.selesai ? 'selesai' : '')).join('')}</div>`;
   }).join('');
   const baru = visits.filter(r => r[0] && r[6] && umur(r[2]) >= 0 && umur(r[2]) < 7).sort((a, b) => String(b[1]).localeCompare(String(a[1])));
   const lama = outlets.filter(r => r[1] && (r[4] === 'A' || r[4] === 'B') && r[7]).sort((a, b) => a[7].localeCompare(b[7])).slice(0, 5);
@@ -218,7 +204,7 @@ function susunRencana(rencana, visits, outlets) {
     + `<div class="card"><h3>Kunjungan 7 hari terakhir</h3>${baru.map(r => `<div class="item"><b>${esc(r[6])}</b> <small>${esc(lalu({ tanggal: r[2] }))} · ${esc(r[4])}</small>
       ${r[25] ? `<div class="warn">${esc(r[25])}</div>` : ''}
       ${String(r[15] || '').split('\n').map((u, i) => /^https:\/\//.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">Foto ${i + 1}</a> ` : '').join('')}</div>`).join('') || 'Belum ada.'}</div>`
-    + `<div class="card"><h3>Paling lama belum didatangi</h3>${lama.map(r => tombolToko(r[1], lalu({ tanggal: r[7] }) + ' · kelas ' + r[4])).join('') || 'Belum ada data.'}</div>`;
+    + `<div class="card"><h3>Paling lama belum didatangi</h3>${lama.map(r => tombolToko(r[1], lalu({ tanggal: r[7] }))).join('') || 'Belum ada data.'}</div>`;
 }
 async function rencana() {
   const login = signIn();
