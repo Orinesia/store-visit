@@ -17,7 +17,7 @@ function signIn() {
       callback: r => {
         if (r.error || !google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPE.split(' ').slice(3)))
           return no(new Error('Izin belum lengkap. Centang semua akses saat login.'));
-        token = r.access_token; expires = Date.now() + (r.expires_in - 120) * 1000; ok();
+        token = r.access_token; expires = Date.now() + (r.expires_in - 120) * 1000; keep(); ok();
       },
       error_callback: () => no(new Error('Login dibatalkan atau popup diblokir.'))
     }).requestAccessToken({ prompt: '', hint: me ? me.email : undefined });
@@ -27,7 +27,7 @@ function signIn() {
 async function api(url, opt = {}) {
   const r = await fetch(url, { ...opt, headers: { Authorization: 'Bearer ' + token, ...opt.headers } });
   if (r.ok) return r.json();
-  if (r.status === 401) { token = null; throw new Error('Sesi habis. Tekan tombolnya sekali lagi.'); }
+  if (r.status === 401) { token = null; keep(); throw new Error('Sesi habis. Tekan tombolnya sekali lagi.'); }
   if (r.status === 403 || r.status === 404) throw new Error('Akses ditolak. Minta admin share Sheet dan folder foto ke email kamu.');
   throw new Error('Gagal terhubung ke Google (' + r.status + '). Coba lagi.');
 }
@@ -79,16 +79,15 @@ $('btnLogin').onclick = async () => {
     me = await api('https://www.googleapis.com/oauth2/v3/userinfo');
     await loadMaster();
     $('who').textContent = me.name || me.email;
-    $('partner').innerHTML = opts([...new Set(master.outlets.map(o => o.partner))].sort(), 'Pilih partner');
-    $('outlet').innerHTML = opts([], 'Pilih partner dulu');
-    resetForm(); show('form');
+    $('partner').innerHTML = opts([...new Set(master.outlets.map(o => o.partner))].sort(), 'Semua partner');
+        keep(); resetForm(); show('form');
   } catch (e) { token = null; fail(e); }
   $('btnLogin').disabled = false;
 };
-$('btnOut').onclick = () => { if (token) google.accounts.oauth2.revoke(token); location.reload(); };
+$('btnOut').onclick = () => { if (token) google.accounts.oauth2.revoke(token); try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); };
 
 $('partner').onchange = () => {
-  $('outlet').innerHTML = opts(master.outlets.filter(o => o.partner === $('partner').value).map(o => o.outlet).sort(), 'Pilih outlet');
+  $('q').value = $('outlet').value = ''; cari();
 };
 
 function segments() {
@@ -102,14 +101,15 @@ function segments() {
 }
 function resetForm() {
   photos = []; pick = {}; visitId = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
-  ['outlet','posisi','kompNote','catatan','followup','file'].forEach(i => $(i).value = '');
-  segments(); thumbs();
+  ['q','outlet','posisi','kompNote','catatan','followup','file'].forEach(i => $(i).value = '');
+  segments(); thumbs(); kfoto = ''; $('fileKomp').value = ''; thumbKomp();
   $('produk').innerHTML = master.produk.map(p => `<div class="prod" data-kode="${esc(p.kode)}">
     <div class="row"><input type="checkbox" class="ada" aria-label="${esc(p.nama)} tersedia"><span>${esc(p.nama)} (${esc(p.kode)})</span>
     <input type="number" class="qty" min="0" inputmode="numeric" placeholder="Qty" disabled></div>
+    <div class="harga"><input type="number" class="hrg" min="0" inputmode="numeric" placeholder="Harga tercantum" aria-label="Harga tercantum ${esc(p.kode)}" disabled><input type="number" class="prm" min="0" inputmode="numeric" placeholder="Harga promo" aria-label="Harga promo ${esc(p.kode)}" disabled></div>
     <label class="tester"><input type="checkbox" class="tst"> Tester ada</label></div>`).join('');
   $('komp').innerHTML = master.komp.map(k => `<label class="komp"><input type="checkbox" value="${esc(k)}"> ${esc(k)}</label>`).join('');
-  document.querySelectorAll('.ada').forEach(c => c.onchange = () => { c.parentNode.querySelector('.qty').disabled = !c.checked; });
+  document.querySelectorAll('.ada').forEach(c => c.onchange = () => { c.closest('.prod').querySelectorAll('.qty,.hrg,.prm').forEach(i => i.disabled = !c.checked); });
 }
 
 // Foto dikecilkan di HP (maks 1280px) supaya upload cepat
@@ -144,7 +144,8 @@ $('btnSave').onclick = async () => {
   if (!pick.wobbler || !pick.susunan || !pick.batiste || !pick.pricetag) return toast('Jawab wobbler, susunan, Batiste, dan price tag.');
   const produk = [...document.querySelectorAll('.prod')].map(d => {
     const ada = d.querySelector('.ada').checked, q = d.querySelector('.qty').value;
-    return { kode: d.dataset.kode, ada, qty: ada ? q : 0, tester: d.querySelector('.tst').checked };
+    return { kode: d.dataset.kode, ada, qty: ada ? q : 0, tester: d.querySelector('.tst').checked,
+      harga: ada ? Number(d.querySelector('.hrg').value) || '' : '', promo: ada ? Number(d.querySelector('.prm').value) || '' : '' };
   });
   if (produk.some(p => p.ada && p.qty === '')) return toast('Isi qty untuk produk yang dicentang.');
   produk.forEach(p => p.qty = Math.max(0, parseInt(p.qty, 10) || 0));
@@ -159,6 +160,8 @@ $('btnSave').onclick = async () => {
       const base = date.slice(2).replace(/-/g, '') + '_' + o.outlet.replace(/[^\w \-]/g, '');
       const urls = await Promise.all(photos.map(async (p, i) =>
         uploaded[p] || (uploaded[p] = await upload(p, `${base}_${i + 1}.jpg`, folder))));
+      const kompUrl = kfoto ? (uploaded[kfoto] || (uploaded[kfoto] = await upload(kfoto, `${base}_kompetitor.jpg`, folder))) : '';
+      const harga = produk.filter(p => p.harga || p.promo).map(p => p.kode + ' ' + (p.harga || '-') + (p.promo ? ' (promo ' + p.promo + ')' : '')).join('; ');
       const stok = produk.filter(p => p.ada).map(p => p.kode + '-' + p.qty).join(' ') || 'Kosong';
       // RAW: teks tidak pernah dibaca sebagai rumus
       await api(SHEETS() + 'Visits!A1:append?valueInputOption=RAW', {
@@ -166,7 +169,7 @@ $('btnSave').onclick = async () => {
         body: JSON.stringify({ values: [[visitId, now, date, me.email, me.name || me.email, o.partner, o.outlet, o.area,
           pick.wobbler, pick.susunan, $('posisi').value, pick.pricetag, stok, $('catatan').value, $('followup').value,
           urls.join('\n'), JSON.stringify(produk), pick.batiste,
-          [...document.querySelectorAll('#komp input:checked')].map(c => c.value).join(', '), $('kompNote').value]] })
+          [...document.querySelectorAll('#komp input:checked')].map(c => c.value).join(', '), $('kompNote').value, '', '', '', harga, kompUrl]] })
       });
     }
     uploaded = {}; resetForm(); scrollTo(0, 0); toast('Tersimpan ke Google Sheet dan Drive.');
@@ -268,3 +271,49 @@ $('tabForm').onclick = () => show('form');
 $('fBulan').onchange = $('fPartner').onchange = dashboard;
 
 document.getElementById('today').textContent = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' }).format(new Date());
+
+// Cari outlet: cocokkan semua kata dengan nama toko, partner, atau kota
+function cari() {
+  if (!master) return;
+  const kata = $('q').value.toLowerCase().split(/\s+/).filter(Boolean), partner = $('partner').value;
+  if ($('outlet').value || (!kata.length && !partner)) { $('hasil').innerHTML = ''; return; }
+  const list = master.outlets.filter(o => (!partner || o.partner === partner) &&
+    kata.every(k => (o.outlet + ' ' + o.partner + ' ' + o.area).toLowerCase().includes(k)))
+    .sort((a, b) => a.outlet.localeCompare(b.outlet));
+  $('hasil').innerHTML = list.slice(0, 30).map(o => `<button type="button" data-o="${esc(o.outlet)}">${esc(o.outlet)}<small>${esc(o.area)}</small></button>`).join('')
+    + (list.length > 30 ? `<p>${list.length - 30} toko lagi, ketik lebih spesifik.</p>` : list.length ? '' : '<p>Toko tidak ditemukan.</p>');
+}
+let otomatis = false; // partner terisi dari hasil pencarian
+$('q').oninput = () => { if (otomatis) { $('partner').value = ''; otomatis = false; } $('outlet').value = ''; cari(); };
+$('hasil').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const o = master.outlets.find(x => x.outlet === b.dataset.o);
+  otomatis = !$('partner').value || otomatis;
+  $('partner').value = o.partner; $('outlet').value = $('q').value = o.outlet; $('hasil').innerHTML = '';
+};
+
+// Login diingat di HP ini sampai tekan Keluar. Token Google berlaku 1 jam, diperbarui saat tombol ditekan.
+const KEY = 'orinesia-visit';
+function keep() {
+  if (!me || !master) return;
+  try { localStorage.setItem(KEY, JSON.stringify({ token, expires, me, master })); } catch (e) {}
+}
+(function () {
+  let s; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  if (!s || !s.me || !s.master) return;
+  ({ token, expires, me, master } = s);
+  $('who').textContent = me.name || me.email;
+  $('partner').innerHTML = opts([...new Set(master.outlets.map(o => o.partner))].sort(), 'Semua partner');
+  resetForm(); show('form');
+  if (token && Date.now() < expires) loadMaster().then(keep).catch(() => {});
+})();
+
+var kfoto;
+function thumbKomp() {
+  $('thumbKomp').innerHTML = kfoto ? `<img src="${kfoto}" alt="Foto kompetitor" width="90">` : '';
+}
+$('fileKomp').onchange = async () => {
+  const f = $('fileKomp').files[0]; $('fileKomp').value = '';
+  if (!f) return;
+  try { kfoto = await shrink(f); thumbKomp(); } catch (e) { fail(e); }
+};

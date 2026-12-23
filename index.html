@@ -52,6 +52,8 @@ header b span,.kpis span,.item>b,#login p:first-of-type{font-family:"Cormorant G
 header b span{font-size:20px}.kpis span,.item>b,#login p:first-of-type{font-size:17px}
 h3{font-size:17px}
 header b span small{display:block;font-family:Jost,system-ui,sans-serif;font-size:12px;font-weight:400;opacity:.85}
+#hasil{max-height:280px;overflow-y:auto}#hasil button{display:block;width:100%;text-align:left;padding:11px;border:0;border-bottom:1px solid var(--line);background:#fff;font:inherit;color:inherit}#hasil small{display:block;opacity:.65}#hasil p{margin:8px 2px;opacity:.7}
+.harga{display:flex;gap:8px;margin-top:8px}.harga input{flex:1;min-width:0}
 </style>
 </head>
 <body>
@@ -67,7 +69,7 @@ header b span small{display:block;font-family:Jost,system-ui,sans-serif;font-siz
     <div class="card">
       <h3>1. Toko</h3>
       <label for="partner">Partner</label><select id="partner"></select>
-      <label for="outlet">Outlet</label><select id="outlet"></select>
+      <label for="q">Outlet</label><input id="q" type="search" autocomplete="off" placeholder="Ketik nama toko, mall, atau kota"><input id="outlet" type="hidden"><div id="hasil"></div>
     </div>
     <div class="card">
       <h3>2. Foto display (maks. 4)</h3>
@@ -89,7 +91,7 @@ header b span small{display:block;font-family:Jost,system-ui,sans-serif;font-siz
     <div class="card">
       <h3>5. Produk kompetitor di rak</h3>
       <div id="komp"></div>
-      <label for="kompNote">Catatan kompetitor (promo, harga, posisi)</label><textarea id="kompNote" rows="2"></textarea>
+      <label for="kompNote">Kompetitor lagi ngapain? (promo, SPG, display baru)</label><textarea id="kompNote" rows="2"></textarea><label for="fileKomp">Foto kompetitor (opsional)</label><input id="fileKomp" type="file" accept="image/*" capture="environment"><div class="thumbs" id="thumbKomp"></div>
     </div>
     <div class="card">
       <label for="catatan">Catatan kunjungan</label><textarea id="catatan" rows="3"></textarea>
