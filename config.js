@@ -1,6 +1,6 @@
 // Isi 3 baris ini. Ketiganya bukan password, aman ada di GitHub.
 const CONFIG = {
-  CLIENT_ID: 'ISI_CLIENT_ID.apps.googleusercontent.com',
-  SPREADSHEET_ID: 'ISI_ID_GOOGLE_SHEET',
-  FOLDER_ID: 'ISI_ID_FOLDER_FOTO'
+  CLIENT_ID: '584894122044-dq69hea63b4iq93t75n3a26gh4o67elt.apps.googleusercontent.com',
+  SPREADSHEET_ID: '1C8V-cieHkkTbix8aAPeiS7w4vofMkzDtrPlZAb4qMU8',
+  FOLDER_ID: '1h3ya3DON020QWROlQb1L-QD8BSFttGOm'
 };
