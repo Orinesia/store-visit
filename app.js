@@ -56,7 +56,7 @@ async function upload(dataUrl, name, folder) {
 }
 
 function show(v) {
-  ['login','form','fu','plan','brg'].forEach(x => $(x).classList.toggle('hide', x !== v));
+  ['login','form','fu','plan','brg','profil'].forEach(x => $(x).classList.toggle('hide', x !== v));
   $('nav').classList.toggle('hide', v === 'login');
   $('tabForm').classList.toggle('on', v === 'form');
   $('tabPlan').classList.toggle('on', v === 'plan');
@@ -116,7 +116,7 @@ $('btnLogin').onclick = async () => {
   } catch (e) { token = null; fail(e); }
   $('btnLogin').disabled = false;
 };
-$('btnOut').onclick = () => { if (token) google.accounts.oauth2.revoke(token); try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); };
+$('btnOut').onclick = () => { if (token) google.accounts.oauth2.revoke(token); try { localStorage.removeItem(KEY); localStorage.removeItem('orinesia-kartu'); } catch (e) {} location.reload(); };
 
 $('partner').onchange = () => {
   $('q').value = $('outlet').value = ''; cari();

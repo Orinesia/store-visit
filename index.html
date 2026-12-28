@@ -67,10 +67,12 @@ summary{font-weight:600;cursor:pointer}
 .ttd{width:100%;aspect-ratio:5/2;border:1px dashed var(--mut);border-radius:8px;background:#fff;touch-action:none}
 .hasil button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0}.hasil small{display:block;opacity:.65}
 nav button{font-size:13px;padding:16px 4px}
+#who{background:none;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:20px;padding:7px 14px;font-size:14px}#who:empty{display:none}
+.idcard{display:block;width:100%;max-width:360px;margin:0 auto 12px;border-radius:12px;border:1px solid var(--line)}
 </style>
 </head>
 <body>
-<header><b><img src="logo.png" alt="Orinesia"><span>Store Visit<small id="today"></small></span></b><span id="who"></span></header>
+<header><b><img src="logo.png" alt="Orinesia"><span>Store Visit<small id="today"></small></span></b><button type="button" id="who" aria-label="Tanda pengenal saya"></button></header>
 <main>
   <section id="login" class="card">
     <h3>Masuk</h3>
@@ -128,15 +130,18 @@ nav button{font-size:13px;padding:16px 4px}
     </details>
     <div id="brgList"></div>
   </section>
+
+  <section id="profil" class="hide"><div id="pfBody"></div></section>
 </main>
 <nav id="nav" class="hide">
   <button id="tabForm" class="on">Input Visit</button><button id="tabFu">Follow Up</button><button id="tabBrg">Barang</button><button id="tabPlan">Rencana</button><button id="btnOut">Keluar</button>
 </nav>
 <div id="msg" class="hide" role="status"></div>
 
-<script src="config.js?v=5"></script>
+<script src="config.js?v=6"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app.js?v=5"></script>
-<script src="barang.js?v=5"></script>
+<script src="app.js?v=6"></script>
+<script src="barang.js?v=6"></script>
+<script src="profil.js?v=6"></script>
 </body>
 </html>
