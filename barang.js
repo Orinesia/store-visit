@@ -9,22 +9,23 @@ const mktUpdate = data => mktPost(MKT() + ':batchUpdate', { valueInputOption: 'R
 const tglSheet = () => Math.floor(Date.parse(wib().slice(0, 10) + 'T00:00:00Z') / 864e5 + 25569); // tanggal WIB sebagai tanggal Sheet
 const dariSheet = n => typeof n === 'number' ? new Date((n - 25569) * 864e5).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : String(n || '');
 
-let suratJalan = [], tandaTerima = [], sjBuka = '', namaProfil = '';
+let suratJalan = [], tandaTerima = [], sjBuka = '', modeBrg = 'aktif';
+const SJ_TEST = /^TEST\/TIM_MKT\/XII\/2026\/000[12]$/; // data uji coba: tidak pernah ditampilkan atau dicatat lagi
 const kunciBaris = (sj, kode, jenis) => [sj, kode, jenis].join('|');
 
 async function mktLoad() {
-  const [s, t, p] = await Promise.all([mktRead('Surat Jalan!A2:O'), mktRead('Tanda Terima!A2:N'), read('Profil!A2:B').catch(() => [])]);
-  namaProfil = String((p.find(r => String(r[0] || '').trim().toLowerCase() === me.email.toLowerCase()) || [])[1] || '');
-  tandaTerima = t.filter(r => r[2]);
+  const [s, t] = await Promise.all([mktRead('Surat Jalan!A2:O'), mktRead('Tanda Terima!A2:N')]);
+  tandaTerima = t.filter(r => r[2] && !SJ_TEST.test(r[2]));
   const sj = new Map();
   s.forEach(r => {
-    if (!r[0] || !r[3]) return;
+    if (!r[0] || !r[3] || SJ_TEST.test(r[0])) return;
     const no = String(r[0]), kode = String(r[3]), jenis = String(r[5] || '');
     if (!sj.has(no)) sj.set(no, { no, pic: String(r[2] || ''), tanggal: r[1], tujuan: String(r[7] || ''), status: String(r[13] || ''), barang: new Map() });
     const h = sj.get(no), k = kunciBaris(no, kode, jenis);
-    if (!h.barang.has(k)) h.barang.set(k, { kode, jenis, nama: String(r[4] || kode), harus: r[6], bawa: 0, keluar: 0, bagi: r[9], m: r[12], n: 0 });
+    if (!h.barang.has(k)) h.barang.set(k, { kode, jenis, nama: String(r[4] || kode), harus: r[6], bawa: 0, keluar: 0, kembali: 0, rusak: 0, bagi: r[9], m: r[12], n: 0 });
     const b = h.barang.get(k);
     b.n++; b.bawa += Number(r[8]) || 0; b.keluar += (Number(r[10]) || 0) + (Number(r[11]) || 0);
+    b.kembali += Number(r[10]) || 0; b.rusak += Number(r[11]) || 0;
   });
   suratJalan = [...sj.values()].map(h => ({ ...h, barang: [...h.barang.values()].map(b => {
     // Sisa = kolom M "Sisa Belum Cocok". Dihitung sendiri hanya kalau rumusnya kosong atau barang yang sama ditulis 2 baris.
@@ -65,11 +66,11 @@ async function pastikanVersiBaru() {
   if (kini && kini !== VERSI) { setTimeout(() => location.replace(location.pathname + '?v=' + kini), 1500); throw new Error('Ada versi baru. App dimuat ulang, ulangi ya.'); }
 }
 
-// Kolom PIC harus sama persis (besar kecil huruf diabaikan) dengan nama akun Google atau nama di tab Profil.
+// Kolom PIC harus sama persis dengan nama akun Google yang tampil di app (besar kecil huruf diabaikan).
 // Owner melihat semua SJ.
 const rapi = n => String(n || '').trim().toLowerCase();
 const pemilik = () => me.email.toLowerCase() === CONFIG.OWNER;
-const punyaSaya = h => [me.name, namaProfil].filter(Boolean).map(rapi).includes(rapi(h.pic));
+const punyaSaya = h => !!me.name && rapi(me.name) === rapi(h.pic);
 
 const teksJenis = { LANGSUNG: 'Langsung, tidak kembali', SEMENTARA: 'Sementara, sisa balik ke gudang', PINJAM: 'Pinjam, tetap milik Orinesia' };
 function kartuSj(h) {
@@ -83,9 +84,25 @@ function kartuSj(h) {
     ${sudah.length ? `<details class="sisa"><summary>Sudah dibagikan (${sudah.length})</summary>${sudah.map(r => `<div class="brg"><span>${esc(r[3])}<small>${esc([dariSheet(r[0]), r[5]].filter(Boolean).join(' · '))}</small></span><b>${esc(r[10])}</b></div>`).join('')}</details>` : ''}
   </details>`;
 }
+// Riwayat: SJ berstatus Selesai, hanya untuk dilihat
+function kartuRiwayat(h) {
+  return `<details class="card" data-riwayat="${esc(h.no)}">
+    <summary>${esc(h.no)}<small>${esc([dariSheet(h.tanggal), h.pic].filter(Boolean).join(' · '))}</small></summary>
+    ${h.barang.map(b => {
+      const ke = tandaTerima.filter(r => r[2] === h.no && r[11] === b.kode && r[13] === b.jenis);
+      return `<div class="brg"><span>${esc(b.nama)}<small>dibawa ${b.bawa} · kembali ${b.kembali} · rusak/hilang ${b.rusak}</small>${ke.map(r => `<small>→ ${esc(r[3])}: ${esc(r[12])} (${esc(dariSheet(r[0]))})</small>`).join('') || '<small>→ tidak dibagikan</small>'}</span></div>`;
+    }).join('')}
+  </details>`;
+}
 function gambar() {
-  const aktif = suratJalan.filter(h => h.status === 'Dibawa tim' && (pemilik() || punyaSaya(h))).sort((a, b) => punyaSaya(b) - punyaSaya(a) || b.no.localeCompare(a.no));
-  $('brgList').innerHTML = aktif.map(kartuSj).join('') || `<div class="card">Belum ada surat jalan "Dibawa tim" atas nama ${esc([me.name, namaProfil].filter(Boolean).join(' / '))}. Surat jalan dibuat gudang.</div>`;
+  const milik = suratJalan.filter(h => pemilik() || punyaSaya(h));
+  const riwayat = modeBrg === 'riwayat';
+  // "Batal" tidak pernah ditampilkan
+  const daftar = milik.filter(h => h.status === (riwayat ? 'Selesai' : 'Dibawa tim')).sort((a, b) => punyaSaya(b) - punyaSaya(a) || b.no.localeCompare(a.no));
+  const kosong = riwayat ? 'Belum ada surat jalan yang selesai.' : `Belum ada surat jalan "Dibawa tim" atas nama ${esc(me.name || me.email)}. Surat jalan dibuat gudang.`;
+  $('brgList').innerHTML = `<div class="seg"><button type="button" data-m="aktif"${riwayat ? '' : ' class="on"'}>Aktif</button><button type="button" data-m="riwayat"${riwayat ? ' class="on"' : ''}>Riwayat</button></div>`
+    + (daftar.map(riwayat ? kartuRiwayat : kartuSj).join('') || `<div class="card">${kosong}</div>`);
+  $('brgList').querySelectorAll('[data-m]').forEach(b => b.onclick = () => { modeBrg = b.dataset.m; gambar(); });
   $('brgList').querySelectorAll('[data-sj]').forEach(el => {
     const b = el.querySelector('[data-a="buka"]');
     if (b) b.onclick = () => formBagi(el, suratJalan.find(h => h.no === el.dataset.sj));
@@ -205,6 +222,7 @@ async function simpan(kotak, h, state) {
       }
     });
     state.kirim = null;
+    pinjamToko = ''; tampilPinjam();
     await mktLoad(); gambar(); toast('Tersimpan: ' + toko);
   } catch (e) { fail(e); btn.disabled = false; btn.textContent = 'Simpan'; }
 }
@@ -222,11 +240,17 @@ $('tabBrg').onclick = tabBarang;
 let pinjamToko = '';
 async function tampilPinjam() {
   const toko = $('outlet').value;
-  if (!toko || !token || Date.now() >= expires) { pinjamToko = ''; $('pinjam').innerHTML = ''; return; }
+  const tombolCek = teks => {
+    pinjamToko = '';
+    $('pinjam').innerHTML = `<div class="sebelum">${teks}<button type="button">Cek barang pinjaman di toko ini</button></div>`;
+    $('pinjam').querySelector('button').onclick = async () => { try { await signIn(); await tampilPinjam(); } catch (e) { fail(e); } };
+  };
+  if (!toko || !token) { pinjamToko = ''; $('pinjam').innerHTML = ''; return; }
+  if (Date.now() >= expires) return tombolCek('');
   if (toko === pinjamToko) return;
   pinjamToko = toko; $('pinjam').innerHTML = '';
   let rows;
-  try { rows = await mktRead('Barang di Toko!A2:M'); } catch (e) { pinjamToko = ''; return; }
+  try { rows = await mktRead('Barang di Toko!A2:M'); } catch (e) { return tombolCek('Barang pinjaman belum bisa dicek. '); }
   if ($('outlet').value !== toko) return;
   const ada = rows.map((r, i) => ({ r, n: i + 2 })).filter(x => x.r[5] === toko && x.r[8] === 'Di toko');
   if (!ada.length) return;
