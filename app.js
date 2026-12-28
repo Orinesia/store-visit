@@ -223,6 +223,8 @@ $('btnSave').onclick = async () => {
 // Tab Rencana: jadwal yang sudah disetujui di Sheet dan kunjungan terakhir
 const tglPanjang = t => new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(t + 'T00:00:00Z'));
 const tombolToko = (o, info, kelas) => `<button type="button" class="toko ${kelas || ''}" data-o="${esc(o)}"><span>${esc(o)}</span><small>${esc(info)}</small></button>`;
+// Tampilkan n pertama, sisanya dilipat
+const lipatSisa = (list, n) => list.slice(0, n).join('') + (list.length > n ? `<details class="sisa"><summary>Lihat ${list.length - n} lagi</summary>${list.slice(n).join('')}</details>` : '');
 function susunRencana(rencana, visits, outlets) {
   const hari = hariIni(), per = {};
   let tunggu = 0;
@@ -238,9 +240,9 @@ function susunRencana(rencana, visits, outlets) {
   const lama = outlets.filter(r => r[1] && (r[4] === 'A' || r[4] === 'B') && r[7]).sort((a, b) => a[7].localeCompare(b[7])).slice(0, 5);
   return (jadwal || '<div class="card">Belum ada rencana yang disetujui. Susun di tab Rencana pada Google Sheet.</div>')
     + (tunggu ? `<div class="card">${tunggu} toko masih menunggu persetujuan.</div>` : '')
-    + `<div class="card"><h3>Kunjungan 7 hari terakhir</h3>${baru.map(r => `<div class="item"><b>${esc(r[6])}</b> <small>${esc(lalu({ tanggal: r[2] }))} · ${esc(r[4])}</small>
+    + `<div class="card"><h3>Kunjungan 7 hari terakhir</h3>${lipatSisa(baru.map(r => `<div class="item"><b>${esc(r[6])}</b> <small>${esc(lalu({ tanggal: r[2] }))} · ${esc(r[4])}</small>
       ${r[25] ? `<div class="warn">${esc(r[25])}</div>` : ''}
-      ${String(r[15] || '').split('\n').map((u, i) => /^https:\/\//.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">Foto ${i + 1}</a> ` : '').join('')}</div>`).join('') || 'Belum ada.'}</div>`
+      ${String(r[15] || '').split('\n').map((u, i) => /^https:\/\//.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">Foto ${i + 1}</a> ` : '').join('')}</div>`), 3) || 'Belum ada.'}</div>`
     + `<div class="card"><h3>Paling lama belum didatangi</h3>${lama.map(r => tombolToko(r[1], lalu({ tanggal: r[7] }))).join('') || 'Belum ada data.'}</div>`;
 }
 async function rencana() {

@@ -1,11 +1,13 @@
-// Video cara pakai dan FAQ. Video = semua file video di folder Drive (judul = nama file). FAQ = tab FAQ.
+// Video cara pakai dan FAQ, dilipat per produk.
+// Video: file di folder Drive (judul = nama file); produk = nama subfolder, file tanpa subfolder masuk "Umum".
+// FAQ: tab FAQ (A pertanyaan, B jawaban, C produk).
 const namaVideo = n => n.replace(/\.[a-z0-9]+$/i, '').replace(/\s*\(\d+\)$/, '');
 const linkVideo = id => `https://drive.google.com/file/d/${id}/view`;
 
 function kartuVideo(v) {
   const publik = (v.permissionIds || []).includes('anyoneWithLink'), judul = namaVideo(v.name);
   const wa = 'https://wa.me/?text=' + encodeURIComponent(`Cara pakai Orinesia: ${judul}\n${linkVideo(v.id)}`);
-  return `<div class="card" data-v="${esc(v.id)}"><h3>${esc(judul)}</h3><div class="putar"><button type="button" class="primary" data-a="putar">Putar video</button></div>
+  return `<div class="vid" data-v="${esc(v.id)}"><h3>${esc(judul)}</h3><div class="putar"><button type="button" class="primary" data-a="putar">Putar video</button></div>
     ${publik ? `<a class="tombol" href="${esc(wa)}" target="_blank" rel="noopener">Kirim lewat WhatsApp</a><button type="button" data-a="qr">Tampilkan QR</button><div class="qr"></div>`
       : '<small class="warn">SPG belum bisa buka: di Drive, ubah akses video ini jadi "Siapa saja yang punya link".</small>'}
     <a class="tombol" href="${esc(linkVideo(v.id))}" target="_blank" rel="noopener">Buka di Drive</a></div>`;
@@ -29,15 +31,20 @@ async function tabVideo() {
   if (!$('vdList').innerHTML) $('vdList').innerHTML = '<div class="card">Memuat...</div>';
   try {
     await login;
-    const q = `'${CONFIG.VIDEO_ID}' in parents and mimeType contains 'video/' and trashed=false`;
-    const [v, faq] = await Promise.all([
-      api('https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&includeItemsFromAllDrives=true&pageSize=100&orderBy=name&fields=files(id,name,permissionIds)&q=' + encodeURIComponent(q)),
-      read('FAQ!A2:B').catch(() => [])
+    const cari = (q, fields) => api('https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&includeItemsFromAllDrives=true&pageSize=200&orderBy=name&fields=' + encodeURIComponent(`files(${fields})`) + '&q=' + encodeURIComponent(q + ' and trashed=false')).then(r => r.files);
+    const [folder, faq] = await Promise.all([
+      cari(`'${CONFIG.VIDEO_ID}' in parents and mimeType='application/vnd.google-apps.folder'`, 'id,name'),
+      read('FAQ!A2:C').catch(() => [])
     ]);
-    $('vdList').innerHTML = v.files.map(kartuVideo).join('') || '<div class="card">Belum ada video.</div>';
-    $('vdList').querySelectorAll('.card[data-v]').forEach(pasangVideo);
-    const isi = faq.filter(r => r[0] && r[1]);
-    $('faqList').innerHTML = isi.length ? isi.map(r => `<details class="card"><summary>${esc(r[0])}</summary><p>${esc(r[1])}</p></details>`).join('') : '<div class="card">Belum ada FAQ.</div>';
+    const induk = [CONFIG.VIDEO_ID, ...folder.map(f => f.id)].map(id => `'${id}' in parents`).join(' or ');
+    const video = await cari(`(${induk}) and mimeType contains 'video/'`, 'id,name,permissionIds,parents');
+    const lipat = (judul, n, isi) => `<details class="card"><summary>${esc(judul)} (${n})</summary>${isi}</details>`;
+    const grupVideo = [...folder, { id: CONFIG.VIDEO_ID, name: 'Umum' }].map(f => ({ nama: f.name, isi: video.filter(v => (v.parents || []).includes(f.id)) })).filter(g => g.isi.length);
+    $('vdList').innerHTML = grupVideo.map(g => lipat(g.nama, g.isi.length, g.isi.map(kartuVideo).join(''))).join('') || '<div class="card">Belum ada video.</div>';
+    $('vdList').querySelectorAll('.vid').forEach(pasangVideo);
+    const produk = new Map();
+    faq.filter(r => r[0] && r[1]).forEach(r => { const p = String(r[2] || 'Umum').trim(); if (!produk.has(p)) produk.set(p, []); produk.get(p).push(r); });
+    $('faqList').innerHTML = [...produk].map(([p, list]) => lipat(p, list.length, list.map(r => `<details class="tanya"><summary>${esc(r[0])}</summary><p>${esc(r[1])}</p></details>`).join(''))).join('') || '<div class="card">Belum ada FAQ.</div>';
   } catch (e) { $('vdList').innerHTML = ''; fail(e); }
 }
 $('tabVideo').onclick = tabVideo;

@@ -23,7 +23,7 @@ async function mktLoad() {
 }
 const namaBarang = x => x.nama || (barang.find(b => b.kode === x.kode) || {}).nama || x.kode;
 const stokBarang = kode => (barang.find(b => b.kode === kode) || {}).stok;
-const teksStok = kode => stokBarang(kode) == null ? 'stok belum diisi' : 'stok ' + stokBarang(kode);
+const teksStok = kode => kode === 'LAIN' ? 'di luar daftar stok' : stokBarang(kode) == null ? 'stok belum diisi' : 'stok ' + stokBarang(kode);
 function grup() {
   const m = new Map();
   baris.forEach(x => { if (!m.has(x.id)) m.set(x.id, []); m.get(x.id).push(x); });
@@ -50,7 +50,7 @@ function nomorSj(semua, kode, tanggal) {
 async function mutasi(jenis, items, qtyDari) {
   const ada = new Set((await mktRead('Mutasi Stok!B2:G')).map(r => [r[5], r[1], r[0]].join('|')));
   const tgl = Math.floor(serial());
-  const rows = items.filter(x => qtyDari(x) > 0 && !ada.has([x.id, x.kode, jenis].join('|')))
+  const rows = items.filter(x => x.kode !== 'LAIN' && qtyDari(x) > 0 && !ada.has([x.id, x.kode, jenis].join('|')))
     .map(x => [tgl, jenis, x.kode, qtyDari(x), x.toko, x.sj, x.id, me.name || me.email, 'Dicatat aplikasi']);
   if (rows.length) await mktAppend('Mutasi Stok', rows);
 }
@@ -210,7 +210,7 @@ function gambar() {
   const semua = grup().reverse().map(g => ({ g, t: tahap(g.items) }));
   $('brgList').innerHTML = Object.keys(JUDUL).map(t => {
     const list = semua.filter(x => x.t === t).slice(0, t === 'Selesai' ? 5 : 50);
-    return list.length ? `<p class="grp">${JUDUL[t]}</p>` + list.map(x => kartu(x.g, t)).join('') : '';
+    return list.length ? `<details class="lipat"${t === 'Selesai' ? '' : ' open'}><summary>${JUDUL[t]} (${list.length})</summary>${list.map(x => kartu(x.g, t)).join('')}</details>` : '';
   }).join('') || '<div class="card">Belum ada permintaan.</div>';
   $('brgList').querySelectorAll('.card[data-id]').forEach(pasang);
 }
@@ -218,9 +218,20 @@ function gambar() {
 // Form minta kirim
 function formMinta() {
   $('mQ').value = $('mToko').value = $('mCat').value = ''; $('mHasil').innerHTML = '';
-  $('mBarang').innerHTML = barang.map(b => `<div class="brg"><span>${esc(b.nama)}<small>${esc(teksStok(b.kode))}</small></span><input type="number" min="0" inputmode="numeric" data-kode="${esc(b.kode)}" placeholder="Qty" aria-label="Qty ${esc(b.nama)}"></div>`).join('')
-    || 'Daftar barang di tab Stok Marketing masih kosong.';
+  const baris1 = b => `<div class="brg"><span>${esc(b.nama)}<small>${esc(teksStok(b.kode))}</small></span><input type="number" min="0" inputmode="numeric" data-kode="${esc(b.kode)}" placeholder="Qty" aria-label="Qty ${esc(b.nama)}"></div>`;
+  const lipat = (judul, isi) => `<details class="kat"><summary>${judul}<b></b></summary>${isi}</details>`;
+  $('mBarang').innerHTML = Object.entries(KATEGORI).map(([awalan, judul]) => {
+    const list = barang.filter(b => (KATEGORI[b.kode.slice(0, 3)] ? b.kode.slice(0, 3) : '') === awalan);
+    return list.length ? lipat(judul, list.map(baris1).join('')) : '';
+  }).join('') + lipat('Lainnya (di luar daftar)', `<label>Nama barang<input id="mLain" placeholder="Contoh: standing acrylic"></label><div class="brg"><span>Jumlah</span><input type="number" min="0" inputmode="numeric" data-kode="LAIN" placeholder="Qty" aria-label="Qty barang lain"></div>`);
 }
+const KATEGORI = { WOB: 'Wobbler', DSP: 'Display', BNR: 'Banner', '': 'Barang lain di daftar' };
+// Tandai kategori yang sudah diisi supaya kelihatan walau terlipat
+$('mBarang').oninput = e => {
+  const d = e.target.closest('details'); if (!d) return;
+  const n = [...d.querySelectorAll('input[data-kode]')].filter(i => Number(i.value) > 0).length;
+  d.querySelector('summary b').textContent = n ? ` · ${n} dipilih` : '';
+};
 $('mQ').oninput = () => {
   $('mToko').value = '';
   const kata = $('mQ').value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -237,6 +248,8 @@ $('btnMinta').onclick = async () => {
   const pilih = [...$('mBarang').querySelectorAll('input')].map(i => ({ kode: i.dataset.kode, qty: parseInt(i.value, 10) || 0 })).filter(x => x.qty > 0);
   if (!toko) return toast('Pilih toko dulu.');
   if (!pilih.length) return toast('Isi qty minimal 1 barang.');
+  const namaLain = $('mLain').value.trim();
+  if (pilih.some(p => p.kode === 'LAIN') && !namaLain) return toast('Tulis nama barang lainnya.');
   const login = signIn();
   $('btnMinta').disabled = true; $('btnMinta').textContent = 'Mengirim...';
   try {
@@ -245,7 +258,7 @@ $('btnMinta').onclick = async () => {
     if (!(await mktRead('Permintaan!A2:A')).some(r => r[0] === idBaru)) {
       const now = serial(), catatan = $('mCat').value.trim();
       await mktAppend('Permintaan', pilih.map(p => {
-        const x = { id: idBaru, sj: '', kode: p.kode, nama: (barang.find(b => b.kode === p.kode) || {}).nama, toko, partner: partnerDari(toko), pic: me.name || me.email, minta: p.qty, status: 'Diminta', tMinta: now, catatan, email: me.email };
+        const x = { id: idBaru, sj: '', kode: p.kode, nama: p.kode === 'LAIN' ? namaLain : (barang.find(b => b.kode === p.kode) || {}).nama, toko, partner: partnerDari(toko), pic: me.name || me.email, minta: p.qty, status: 'Diminta', tMinta: now, catatan, email: me.email };
         return K.map(k => x[k] === undefined ? '' : x[k]);
       }));
     }
