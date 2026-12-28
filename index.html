@@ -58,6 +58,15 @@ header b span small{display:block;font-family:Jost,system-ui,sans-serif;font-siz
 .sebelum{background:#f7f1e9;border-radius:10px;padding:10px 12px}.sebelum b{font-weight:600}#fuList textarea{width:100%}nav button{padding:16px 4px}
 .toko{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;border:0;border-top:1px solid var(--line,#ddd);border-radius:0;background:none;color:inherit;padding:9px 0;margin:0;font-size:14px;font-weight:600}.toko small{color:var(--mut);white-space:nowrap;font-weight:400}.toko.selesai{opacity:.55}
 #plan .card{padding:10px 12px;margin-bottom:8px}#plan h3{margin:0 0 4px;font-size:16px}#plan .item{padding:6px 0;font-size:13px}
+summary{font-weight:600;cursor:pointer}
+.brg{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 0;font-size:14px}
+.brg span{flex:1}.brg small{display:block;color:var(--mut)}.brg input{width:90px}
+#brgList .card>small{display:block;margin-bottom:6px}
+.grp{font-weight:600;margin:16px 4px 8px}
+.card button+button{margin-top:8px}.card button[data-a]{width:100%;margin-top:8px}
+.ttd{width:100%;aspect-ratio:5/2;border:1px dashed var(--mut);border-radius:8px;background:#fff;touch-action:none}
+.hasil button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0}.hasil small{display:block;opacity:.65}
+nav button{font-size:13px;padding:16px 4px}
 </style>
 </head>
 <body>
@@ -108,14 +117,26 @@ header b span small{display:block;font-family:Jost,system-ui,sans-serif;font-siz
   <section id="plan" class="hide"><div id="out"></div></section>
 
   <section id="fu" class="hide"><div id="fuList"></div></section>
+
+  <section id="brg" class="hide">
+    <details class="card">
+      <summary>Minta kirim marketing tools</summary>
+      <label for="mQ">Toko</label><input id="mQ" type="search" autocomplete="off" placeholder="Ketik nama toko, mall, atau kota"><input id="mToko" type="hidden"><div id="mHasil" class="hasil"></div>
+      <div id="mBarang"></div>
+      <label for="mCat">Catatan (opsional)</label><input id="mCat">
+      <p><button type="button" class="primary" id="btnMinta">Minta kirim</button></p>
+    </details>
+    <div id="brgList"></div>
+  </section>
 </main>
 <nav id="nav" class="hide">
-  <button id="tabForm" class="on">Input Visit</button><button id="tabFu">Follow Up</button><button id="tabPlan">Rencana</button><button id="btnOut">Keluar</button>
+  <button id="tabForm" class="on">Input Visit</button><button id="tabFu">Follow Up</button><button id="tabBrg">Barang</button><button id="tabPlan">Rencana</button><button id="btnOut">Keluar</button>
 </nav>
 <div id="msg" class="hide" role="status"></div>
 
-<script src="config.js?v=4"></script>
+<script src="config.js?v=5"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
+<script src="barang.js?v=5"></script>
 </body>
 </html>

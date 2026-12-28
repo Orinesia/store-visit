@@ -56,11 +56,12 @@ async function upload(dataUrl, name, folder) {
 }
 
 function show(v) {
-  ['login','form','fu','plan'].forEach(x => $(x).classList.toggle('hide', x !== v));
+  ['login','form','fu','plan','brg'].forEach(x => $(x).classList.toggle('hide', x !== v));
   $('nav').classList.toggle('hide', v === 'login');
   $('tabForm').classList.toggle('on', v === 'form');
   $('tabPlan').classList.toggle('on', v === 'plan');
   $('tabFu').classList.toggle('on', v === 'fu');
+  $('tabBrg').classList.toggle('on', v === 'brg');
 }
 const opts = (list, first) => `<option value="">${esc(first)}</option>` + list.map(x => `<option>${esc(x)}</option>`).join('');
 

@@ -2,5 +2,7 @@
 const CONFIG = {
   CLIENT_ID: '584894122044-dq69hea63b4iq93t75n3a26gh4o67elt.apps.googleusercontent.com',
   SPREADSHEET_ID: '1C8V-cieHkkTbix8aAPeiS7w4vofMkzDtrPlZAb4qMU8',
-  FOLDER_ID: '1h3ya3DON020QWROlQb1L-QD8BSFttGOm'
+  FOLDER_ID: '1h3ya3DON020QWROlQb1L-QD8BSFttGOm',
+  MKT_ID: '1aZjLmYABt34FJA1k5XxukvW72ZTnZvXDk3aRQgv8krc', // file gudang marketing tools
+  OWNER: 'orinesia.general.01@gmail.com' // yang boleh approve
 };
