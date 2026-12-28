@@ -207,9 +207,9 @@ async function simpan(kotak, h, state) {
       return false;
     };
     await cekSisa();
-    const folder = await monthFolder(wib().slice(0, 7)), base = wib().slice(2, 10).replace(/-/g, '') + '_' + (h.no + ' ' + toko).replace(/\W+/g, '-').slice(0, 80);
-    k.foto = k.foto || await upload(state.foto, base + '_foto.jpg', folder);
-    if (ttdData) k.ttd = k.ttd || await upload(ttdData, base + '_ttd.jpg', folder);
+    const base = wib().slice(2, 10).replace(/-/g, '') + '_' + (h.no + ' ' + toko).replace(/\W+/g, '-').slice(0, 80);
+    k.foto = k.foto || await upload(state.foto, base + '_foto.jpg', CONFIG.MKT_FOTO_ID);
+    if (ttdData) k.ttd = k.ttd || await upload(ttdData, base + '_ttd.jpg', CONFIG.MKT_TTD_ID);
     const tgl = tglSheet(), pic = me.name || me.email;
     await denganKunci(async () => {
       if (!(await cekSisa()))
