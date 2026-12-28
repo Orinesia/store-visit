@@ -70,8 +70,37 @@ async function loadMaster() {
     komp: k.map(r => r[0]).filter(Boolean),
     outlets: o.filter(r => r[1]).map(r => ({ partner: r[0], outlet: r[1], area: r[2] || '' })),
     produk: p.filter(r => r[0]).map(r => ({ kode: r[0], nama: r[1] || r[0] })),
-    last: terakhirPerToko(await read('Visits!A2:AD')), v: 2
+    last: terakhirPerToko(await read('Visits!A2:AD')), v: 2,
+    harga: await read('Harga!A2:G1300').catch(() => []),
+    batas: Number(((await read('Harga!I2').catch(() => []))[0] || [])[0] ?? 10)
   };
+}
+
+// Harga campaign: acuan = harga termurah yang berlaku hari itu (harga tetap atau campaign bertanggal hari itu).
+// Boleh lebih murah sampai batas % di tab Harga. Flash sale cuma jam tertentu, jadi tidak jadi acuan.
+const rp = n => Number(n).toLocaleString('id-ID');
+const angka = v => Number(String(v).replace(/\D/g, ''));
+function cekHarga(rows, partner, kode, harga, tanggal, batas) {
+  const bulan = 'm' + tanggal.slice(0, 7), hari = Number(tanggal.slice(8, 10));
+  const cocok = (rows || []).filter(r => r[0] === bulan && String(r[1]).trim().toLowerCase() === partner.trim().toLowerCase() && r[2] === kode);
+  const aktif = cocok.filter(r => r[5] === 'tetap' || (r[5] === 'campaign' && String(r[6]).split(',').includes(String(hari))));
+  if (!aktif.length) return { status: 'Belum ada data' };
+  const acuan = Math.min(...aktif.map(r => angka(r[4])));
+  if (harga > acuan + 500) return { status: 'Kemahalan', acuan };
+  if (harga >= acuan * (1 - batas / 100) - 500) return { status: 'Sesuai', acuan };
+  if (cocok.some(r => r[5] === 'flash' && Math.abs(angka(r[4]) - harga) <= 500)) return { status: 'Harga flash sale', acuan };
+  return { status: 'Terlalu murah', acuan };
+}
+function tandaiHarga() {
+  const partner = $('partner').value;
+  document.querySelectorAll('.prod').forEach(d => {
+    const el = d.querySelector('.cek'), harga = Number(d.querySelector('.prm').value) || Number(d.querySelector('.hrg').value);
+    if (!d.querySelector('.ada').checked || !partner || !$('outlet').value) { el.textContent = ''; return; }
+    const c = cekHarga(master.harga, partner, d.dataset.kode, harga, hariIni(), master.batas ?? 10);
+    const acuan = c.acuan ? 'Campaign hari ini ' + rp(c.acuan) : '';
+    el.className = 'cek' + (harga && (c.status === 'Kemahalan' || c.status === 'Terlalu murah') ? ' salah' : harga && c.status === 'Sesuai' ? ' pas' : '');
+    el.textContent = harga && c.acuan ? c.status + ' · ' + acuan : acuan || 'Belum ada data campaign';
+  });
 }
 
 $('btnLogin').onclick = async () => {
@@ -110,9 +139,11 @@ function resetForm() {
     <div class="row"><input type="checkbox" class="ada" aria-label="${esc(p.nama)} tersedia"><span>${esc(p.nama)} (${esc(p.kode)})</span>
     <input type="number" class="qty" min="0" inputmode="numeric" placeholder="Qty" disabled></div>
     <div class="harga"><input type="number" class="hrg" min="0" inputmode="numeric" placeholder="Harga tercantum" aria-label="Harga tercantum ${esc(p.kode)}" disabled><input type="number" class="prm" min="0" inputmode="numeric" placeholder="Harga promo" aria-label="Harga promo ${esc(p.kode)}" disabled></div>
+    <div class="cek" aria-live="polite"></div>
     <label class="tester"><input type="checkbox" class="tst"> Tester ada</label></div>`).join('');
   $('komp').innerHTML = master.komp.map(k => `<label class="komp"><input type="checkbox" value="${esc(k)}"> ${esc(k)}</label>`).join('');
-  document.querySelectorAll('.ada').forEach(c => c.onchange = () => { c.closest('.prod').querySelectorAll('.qty,.hrg,.prm').forEach(i => i.disabled = !c.checked); });
+  document.querySelectorAll('.ada').forEach(c => c.onchange = () => { c.closest('.prod').querySelectorAll('.qty,.hrg,.prm').forEach(i => i.disabled = !c.checked); tandaiHarga(); });
+  document.querySelectorAll('.hrg,.prm').forEach(i => i.oninput = tandaiHarga);
 }
 
 // Foto dikecilkan di HP (maks 1280px) supaya upload cepat
@@ -166,6 +197,9 @@ $('btnSave').onclick = async () => {
       const kompUrl = kfoto ? (uploaded[kfoto] || (uploaded[kfoto] = await upload(kfoto, `${base}_kompetitor.jpg`, folder))) : '';
       const harga = produk.filter(p => p.harga || p.promo).map(p => p.kode + ' ' + (p.harga || '-') + (p.promo ? ' (promo ' + p.promo + ')' : '')).join('; ');
       const temuan = temuanDari(pick, produk, [...document.querySelectorAll('#komp input:checked')].map(c => c.value));
+      const cek = produk.filter(p => p.promo || p.harga).map(p => ({ kode: p.kode, harga: p.promo || p.harga, ...cekHarga(master.harga, o.partner, p.kode, p.promo || p.harga, date, master.batas ?? 10) }));
+      cek.filter(c => c.status === 'Kemahalan' || c.status === 'Terlalu murah').forEach(c => temuan.push(`Harga ${c.kode} ${c.status.toLowerCase()} (${rp(c.harga)}, campaign ${rp(c.acuan)})`));
+      const cekTeks = cek.map(c => c.kode + ': ' + c.status).join('; ');
       const catatan = catatanLengkap(temuan, produk, $('catatan').value);
       const stok = produk.filter(p => p.ada).map(p => p.kode + '-' + p.qty).join(' ') || 'Kosong';
       // RAW: teks tidak pernah dibaca sebagai rumus
@@ -174,7 +208,7 @@ $('btnSave').onclick = async () => {
         body: JSON.stringify({ values: [[visitId, now, date, me.email, me.name || me.email, o.partner, o.outlet, o.area,
           pick.wobbler, pick.susunan, $('posisi').value, pick.pricetag, stok, catatan, $('followup').value,
           urls.join('\n'), JSON.stringify(produk), pick.batiste,
-          [...document.querySelectorAll('#komp input:checked')].map(c => c.value).join(', '), $('kompNote').value, '', '', '', harga, kompUrl, temuan.join('; '), $('infoToko').checked ? 'Ya' : 'Tidak']] })
+          [...document.querySelectorAll('#komp input:checked')].map(c => c.value).join(', '), $('kompNote').value, '', '', '', harga, kompUrl, temuan.join('; '), $('infoToko').checked ? 'Ya' : 'Tidak', '', '', '', cekTeks]] })
       });
     }
     if (master.last) { master.last = Object.assign(master.last, terakhirPerToko(await read('Visits!A2:AD').catch(() => []))); keep(); }
@@ -314,6 +348,7 @@ function lalu(v) {
   return n <= 0 ? 'hari ini' : n === 1 ? 'kemarin' : n < 7 ? n + ' hari lalu' : n < 30 ? Math.floor(n / 7) + ' minggu lalu' : n < 365 ? Math.floor(n / 30) + ' bulan lalu' : 'lebih dari 1 tahun lalu';
 }
 function infoToko() {
+  if (master) tandaiHarga();
   const o = $('outlet').value, v = master && master.last && master.last[o];
   if (!o || !master.last) { $('terakhir').innerHTML = ''; return; }
   if (!v) { $('terakhir').innerHTML = '<div class="sebelum">Belum pernah dikunjungi</div>'; return; }
