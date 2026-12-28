@@ -59,6 +59,7 @@ header b span small{display:block;font-family:Jost,system-ui,sans-serif;font-siz
 .toko{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;border:0;border-top:1px solid var(--line,#ddd);border-radius:0;background:none;color:inherit;padding:9px 0;margin:0;font-size:14px;font-weight:600}.toko small{color:var(--mut);white-space:nowrap;font-weight:400}.toko.selesai{opacity:.55}
 #plan .card{padding:10px 12px;margin-bottom:8px}#plan h3{margin:0 0 4px;font-size:16px}#plan .item{padding:6px 0;font-size:13px}
 summary{font-weight:600;cursor:pointer;padding:4px 0}
+[data-sj] summary small{display:block;font-weight:400;opacity:.7;margin-left:16px}#pinjam select{width:auto;flex:none}
 .lipat>summary{margin:14px 2px 8px}.kat,.tanya,.vid,.sisa{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
 .sisa>summary{text-align:center}
 .brg{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 0;font-size:14px}
@@ -91,7 +92,7 @@ nav button{font-size:12px;padding:16px 1px}
     <div class="card">
       <h3>1. Toko</h3>
       <label for="partner">Partner</label><select id="partner"></select>
-      <label for="q">Outlet</label><input id="q" type="search" autocomplete="off" placeholder="Ketik nama toko, mall, atau kota"><input id="outlet" type="hidden"><div id="hasil"></div><div id="terakhir" role="status"></div>
+      <label for="q">Outlet</label><input id="q" type="search" autocomplete="off" placeholder="Ketik nama toko, mall, atau kota"><input id="outlet" type="hidden"><div id="hasil"></div><div id="terakhir" role="status"></div><div id="pinjam"></div>
     </div>
     <div class="card">
       <h3>2. Foto display (maks. 4)</h3>
@@ -127,16 +128,7 @@ nav button{font-size:12px;padding:16px 1px}
 
   <section id="fu" class="hide"><div id="fuList"></div></section>
 
-  <section id="brg" class="hide">
-    <details class="card">
-      <summary>Minta kirim marketing tools</summary>
-      <label for="mQ">Toko</label><input id="mQ" type="search" autocomplete="off" placeholder="Ketik nama toko, mall, atau kota"><input id="mToko" type="hidden"><div id="mHasil" class="hasil"></div>
-      <div id="mBarang"></div>
-      <label for="mCat">Catatan (opsional)</label><input id="mCat">
-      <p><button type="button" class="primary" id="btnMinta">Minta kirim</button></p>
-    </details>
-    <div id="brgList"></div>
-  </section>
+  <section id="brg" class="hide"><div id="brgList"></div></section>
 
   <section id="profil" class="hide"><div id="pfBody"></div><button type="button" id="btnOut">Keluar akun</button></section>
 
@@ -147,12 +139,12 @@ nav button{font-size:12px;padding:16px 1px}
 </nav>
 <div id="msg" class="hide" role="status"></div>
 
-<script src="config.js?v=10"></script>
+<script src="config.js?v=11"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app.js?v=10"></script>
-<script src="barang.js?v=10"></script>
-<script src="profil.js?v=10"></script>
-<script src="qr.js?v=10"></script>
-<script src="bantuan.js?v=10"></script>
+<script src="app.js?v=11"></script>
+<script src="barang.js?v=11"></script>
+<script src="profil.js?v=11"></script>
+<script src="qr.js?v=11"></script>
+<script src="bantuan.js?v=11"></script>
 </body>
 </html>

@@ -1,280 +1,200 @@
-// Menu Barang: marketing tools. Minta (nomor SJ langsung keluar) -> diterima toko. Tanpa persetujuan (keputusan 28 Des, sementara).
-// Stok dipotong saat diterima toko, sebanyak yang diterima. "Tersedia" = stok gudang dikurangi yang masih dalam permintaan terbuka.
-// Data di file gudang (CONFIG.MKT_ID): Permintaan, Tanda Terima, Mutasi Stok. Tab Stok Marketing hanya dibaca.
-// Semua ditulis RAW supaya teks tidak pernah dibaca sebagai rumus.
+// Menu Barang: marketing tools. Surat jalan (SJ) dibuat gudang atas nama yang membawa; app hanya mencatat barang itu dibagikan ke mana.
+// File gudang (CONFIG.MKT_ID): "Surat Jalan" hanya dibaca; app menulis "Tanda Terima" dan "Barang di Toko".
+// Stok dicatat gudang: app TIDAK menulis ke Mutasi Stok. Semua ditulis RAW supaya teks tidak pernah dibaca sebagai rumus.
 const MKT = () => 'https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.MKT_ID + '/values';
 const mktRead = async range => (await api(MKT() + '/' + encodeURIComponent(range) + '?valueRenderOption=UNFORMATTED_VALUE')).values || [];
 const mktPost = (url, body) => api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const mktAppend = (tab, rows) => mktPost(MKT() + '/' + encodeURIComponent(tab + '!A1') + ':append?valueInputOption=RAW', { values: rows });
 const mktUpdate = data => mktPost(MKT() + ':batchUpdate', { valueInputOption: 'RAW', data });
+const tglSheet = () => Math.floor(Date.parse(wib().slice(0, 10) + 'T00:00:00Z') / 864e5 + 25569); // tanggal WIB sebagai tanggal Sheet
+const dariSheet = n => typeof n === 'number' ? new Date((n - 25569) * 864e5).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : String(n || '');
 
-// Kolom tab Permintaan (A..AA)
-const K = ['id','sj','kode','nama','toko','partner','pic','minta','setuju','ambil','terima','tolak','kembali','alasan','foto','ttd','status','tMinta','tSetuju','tTidak','tAmbil','tTerima','tTolak','tKembali','catatan','email','penerima'];
-const kol = k => { const i = K.indexOf(k); return i < 26 ? String.fromCharCode(65 + i) : 'A' + String.fromCharCode(65 + i - 26); };
-const serial = () => Date.parse(wib().replace(' ', 'T') + 'Z') / 864e5 + 25569; // jam WIB sebagai tanggal Sheet
-const pemilik = () => me && me.email.toLowerCase() === CONFIG.OWNER;
-
-let barang = [], baris = [], kodeToko = [], terbuka = {};
+let suratJalan = [], tandaTerima = [], sjBuka = '';
+const kunciBaris = (sj, kode, jenis) => [sj, kode, jenis].join('|');
 
 async function mktLoad() {
-  const [s, p, k] = await Promise.all([mktRead('Stok Marketing!A5:I200'), mktRead('Permintaan!A2:AA'), mktRead('Kode Toko!A2:B')]);
-  barang = s.filter(r => r[0] && r[1]).map(r => ({ kode: String(r[0]), nama: String(r[1]), satuan: r[2] || '', stok: typeof r[8] === 'number' ? r[8] : null }));
-  baris = p.map((r, i) => { const o = { n: i + 2 }; K.forEach((k, j) => o[k] = r[j] === undefined ? '' : r[j]); return o; }).filter(o => o.id && o.kode);
-  kodeToko = k;
-}
-const namaBarang = x => x.nama || (barang.find(b => b.kode === x.kode) || {}).nama || x.kode;
-const stokBarang = kode => (barang.find(b => b.kode === kode) || {}).stok;
-const BUKA = ['Diminta', 'Disetujui', 'Diambil tim']; // belum diterima toko
-// Yang masih dipesan. "Diambil tim" (alur lama) sudah dipotong dari stok, jadi tidak dihitung lagi.
-const dipesan = kode => baris.filter(x => x.kode === kode && (x.status === 'Diminta' || x.status === 'Disetujui')).reduce((n, x) => n + Number(x.setuju || x.minta || 0), 0);
-const tersedia = kode => stokBarang(kode) == null ? null : Math.max(0, stokBarang(kode) - dipesan(kode));
-const teksStok = kode => tersedia(kode) == null ? 'stok belum diisi' : 'tersedia ' + tersedia(kode);
-function grup() {
-  const m = new Map();
-  baris.forEach(x => { if (!m.has(x.id)) m.set(x.id, []); m.get(x.id).push(x); });
-  return [...m].map(([id, items]) => ({ id, items }));
-}
-// Tahap permintaan dari status tiap barang
-function tahap(items) {
-  if (items.some(x => BUKA.includes(x.status))) return 'Buka';
-  if (items.some(x => Number(x.ambil) > 0 && Number(x.tolak) > Number(x.kembali || 0))) return 'Tunggu balik';
-  return 'Selesai';
-}
-const jumlahBawa = x => Number(x.ambil || x.setuju || x.minta || 0);
-function kodeUntuk(partner) {
-  const kode = (kodeToko.find(r => String(r[0]).toLowerCase() === String(partner).toLowerCase()) || [])[1];
-  if (!kode) throw new Error(`Kode toko untuk "${partner}" belum ada di tab Kode Toko. Kabari gudang.`);
-  return kode;
+  const [s, t] = await Promise.all([mktRead('Surat Jalan!A2:O'), mktRead('Tanda Terima!A2:N')]);
+  tandaTerima = t.filter(r => r[2]);
+  const sj = new Map();
+  s.forEach(r => {
+    if (!r[0] || !r[3]) return;
+    const no = String(r[0]), kode = String(r[3]), jenis = String(r[5] || '');
+    if (!sj.has(no)) sj.set(no, { no, pic: String(r[2] || ''), tanggal: r[1], tujuan: String(r[7] || ''), status: String(r[13] || ''), barang: new Map() });
+    const h = sj.get(no), k = kunciBaris(no, kode, jenis);
+    if (!h.barang.has(k)) h.barang.set(k, { kode, jenis, nama: String(r[4] || kode), harus: r[6], bawa: 0, keluar: 0, bagi: r[9], m: r[12], n: 0 });
+    const b = h.barang.get(k);
+    b.n++; b.bawa += Number(r[8]) || 0; b.keluar += (Number(r[10]) || 0) + (Number(r[11]) || 0);
+  });
+  suratJalan = [...sj.values()].map(h => ({ ...h, barang: [...h.barang.values()].map(b => {
+    // Sisa = kolom M "Sisa Belum Cocok". Dihitung sendiri hanya kalau rumusnya kosong atau barang yang sama ditulis 2 baris.
+    const dibagi = typeof b.bagi === 'number' ? b.bagi : tandaTerima.filter(r => r[2] === h.no && r[11] === b.kode && r[13] === b.jenis).reduce((n, r) => n + (Number(r[12]) || 0), 0);
+    return { ...b, sisa: Math.max(0, b.n === 1 && typeof b.m === 'number' ? b.m : b.bawa - b.keluar - dibagi) };
+  }) }));
 }
 
-// Nomor SJ: SJ/[KODE]_MKT/[ROMAWI]/[TAHUN]/[4 angka], urut per bulan untuk semua toko
-function nomorSj(semua, kode, tanggal) {
-  const rom = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'][Number(tanggal.slice(5, 7)) - 1], ekor = `/${rom}/${tanggal.slice(0, 4)}/`;
-  const urut = Math.max(0, ...semua.map(s => { const i = String(s).indexOf(ekor); return i < 0 || !String(s).includes('_MKT/') ? 0 : Number(String(s).slice(i + ekor.length)) || 0; }));
-  return `SJ/${kode}_MKT${ekor}${String(urut + 1).padStart(4, '0')}`;
+// SJ milik sendiri: cocokkan PIC dengan nama akun atau nama di tab Profil (nama depan cukup)
+function namaSaya() {
+  const profil = (simpananKartu() || {}).nama;
+  return [me && me.name, profil, me && me.email.split('@')[0]].filter(Boolean).map(n => String(n).toLowerCase().split(/[^a-z]+/)[0]).filter(n => n.length > 2 && n !== 'orinesia');
 }
+const punyaSaya = h => h.pic.toLowerCase().split(/[^a-z]+/).some(k => namaSaya().includes(k));
 
-// Stok: satu kejadian (ID + kode + jenis) hanya boleh tercatat sekali
-async function mutasi(jenis, items, qtyDari) {
-  const ada = new Set((await mktRead('Mutasi Stok!B2:G')).map(r => [r[5], r[1], r[0]].join('|')));
-  const tgl = Math.floor(serial());
-  const rows = items.filter(x => x.kode !== 'LAIN' && qtyDari(x) > 0 && !ada.has([x.id, x.kode, jenis].join('|')))
-    .map(x => [tgl, jenis, x.kode, qtyDari(x), x.toko, x.sj, x.id, me.name || me.email, 'Dicatat aplikasi']);
-  if (rows.length) await mktAppend('Mutasi Stok', rows);
-}
-const tulis = (items, isi) => mktUpdate(items.flatMap(x => Object.entries(isi(x)).map(([k, v]) => ({ range: `Permintaan!${kol(k)}${x.n}`, values: [[v]] }))));
-
-// Jalankan satu aksi: baca ulang dulu supaya tidak dobel kalau orang lain sudah memproses
-async function aksi(btn, id, harus, kerja) {
-  const login = signIn(), label = btn.textContent;
-  btn.disabled = true; btn.textContent = 'Menyimpan...';
-  try {
-    await login; await mktLoad();
-    const items = baris.filter(x => x.id === id);
-    if (!items.length || tahap(items) !== harus) { gambar(); throw new Error('Permintaan ini sudah diproses. Daftar diperbarui.'); }
-    const pesan = await kerja(items);
-    delete terbuka[id];
-    await mktLoad(); gambar(); toast(pesan);
-  } catch (e) { fail(e); btn.disabled = false; btn.textContent = label; }
-}
-
-function partnerDari(toko) { return (master.outlets.find(o => o.outlet === toko) || {}).partner || ''; }
-async function batal(btn, id) {
-  if (!confirm('Batalkan permintaan ini?')) return;
-  await aksi(btn, id, 'Buka', async all => {
-    const items = all.filter(x => BUKA.includes(x.status));
-    if (items.some(x => Number(x.ambil) > 0)) throw new Error('Barang ini sudah tercatat keluar. Pakai Terima di toko, isi 0 kalau ditolak.');
-    const now = serial();
-    await tulis(items, () => ({ status: 'Tidak disetujui', tTidak: now, catatan: 'Dibatalkan ' + (me.name || me.email) }));
-    return 'Permintaan dibatalkan.';
-  });
-}
-async function terima(el, btn, id) {
-  const d = terbuka[id] || {}, penerima = el.querySelector('.penerima').value.trim(), alasan = el.querySelector('.alasan').value.trim();
-  const qty = {};
-  let kurang = false, adaTerima = false, salah = false;
-  el.querySelectorAll('input[data-kode]').forEach(i => {
-    if (i.value === '') salah = true;
-    const q = Math.max(0, parseInt(i.value, 10) || 0);
-    qty[i.dataset.kode] = q;
-    if (q > Number(i.max)) salah = true;
-    if (q < Number(i.max)) kurang = true;
-    if (q > 0) adaTerima = true;
-  });
-  if (salah) return toast('Isi qty diterima, tidak boleh lebih dari yang diambil.');
-  if (!penerima) return toast('Isi nama orang toko.');
-  if (kurang && !alasan) return toast('Ada barang yang ditolak: isi alasannya.');
-  if (kurang && !d.foto) return toast('Ada barang yang ditolak: ambil foto.');
-  if (adaTerima && !d.ttd) return toast('Minta tanda tangan orang toko dulu.');
-  const ttdData = d.ttd ? el.querySelector('canvas').toDataURL('image/jpeg', 0.8) : '';
-  await aksi(btn, id, 'Buka', async all => {
-    const items = all.filter(x => BUKA.includes(x.status));
-    // Permintaan yang diisi gudang langsung di Sheet belum punya nomor SJ
-    if (items.some(x => !x.sj)) {
-      const partner = items[0].partner || partnerDari(items[0].toko), sj = items.find(x => x.sj)?.sj || nomorSj(baris.map(x => x.sj), kodeUntuk(partner), wib().slice(0, 10));
-      await tulis(items, () => ({ sj }));
-      items.forEach(x => x.sj = sj);
-    }
-    const today = hariIni(), folder = await monthFolder(today.slice(0, 7)), base = today.slice(2).replace(/-/g, '') + '_' + String(items[0].sj || id).replace(/\W+/g, '-');
-    const foto = d.foto ? await upload(d.foto, base + '_foto.jpg', folder) : '';
-    const ttd = ttdData ? await upload(ttdData, base + '_ttd.jpg', folder) : '';
-    const now = serial(), hasil = x => qty[x.kode] >= jumlahBawa(x) ? 'Diterima' : qty[x.kode] > 0 ? 'Diterima sebagian' : 'Ditolak toko';
-    const semua = !kurang ? 'Diterima' : adaTerima ? 'Diterima sebagian' : 'Ditolak toko';
-    // Tanda terima dicatat sekali saja
-    if (!(await mktRead('Tanda Terima!B2:B')).some(r => r[0] === id))
-      await mktAppend('Tanda Terima', [[now, id, items[0].sj, items[0].toko, me.name || me.email, penerima, semua, kurang ? alasan : '', foto, ttd,
-        items.map(x => `${namaBarang(x)}: ${qty[x.kode]}/${jumlahBawa(x)}`).join('; ')]]);
-    // Stok dipotong sebanyak yang diterima (yang sudah tercatat keluar tidak dipotong dua kali)
-    await mutasi('Keluar', items, x => qty[x.kode]);
-    await tulis(items, x => {
-      const tolak = jumlahBawa(x) - qty[x.kode];
-      return { terima: qty[x.kode], tolak, alasan: tolak ? alasan : '', foto, ttd, penerima, status: hasil(x),
-        ...(qty[x.kode] > 0 ? { tTerima: now } : {}), ...(tolak ? { tTolak: now } : {}) };
-    });
-    return semua === 'Diterima' ? 'Tanda terima tersimpan.' : 'Tersimpan. Bawa balik barang yang ditolak ke gudang.';
-  });
-}
-async function balik(btn, id) {
-  await aksi(btn, id, 'Tunggu balik', async all => {
-    const items = all.filter(x => Number(x.ambil) > 0 && Number(x.tolak) > Number(x.kembali || 0));
-    await mutasi('Kembali', items, x => Number(x.tolak));
-    const now = serial();
-    await tulis(items, x => ({ kembali: Number(x.tolak), status: 'Kembali ke gudang', tKembali: now }));
-    return 'Barang kembali tercatat. Stok sudah ditambah lagi.';
-  });
-}
-
-const JUDUL = { 'Buka': 'Belum diterima toko', 'Tunggu balik': 'Ditolak, belum balik ke gudang', 'Selesai': 'Selesai' };
-const inputQty = (x, nilai, max) => `<div class="brg"><span>${esc(namaBarang(x))}</span><input type="number" min="0" max="${esc(max)}" inputmode="numeric" data-kode="${esc(x.kode)}" value="${esc(nilai)}" aria-label="Qty ${esc(namaBarang(x))}"></div>`;
-function kartu(g, t) {
-  const x0 = g.items[0];
-  const lama = t === 'Buka' && typeof x0.tMinta === 'number' ? Math.floor(serial() - x0.tMinta) : 0;
-  const kepala = `<h3>${esc(x0.toko)}</h3><small>${esc(x0.sj || g.id)} · ${esc(x0.pic)}</small>${lama >= 3 ? `<div class="warn">Sudah ${lama} hari belum diterima toko</div>` : ''}${x0.catatan ? `<div>${esc(x0.catatan)}</div>` : ''}`;
-  const daftar = f => g.items.map(x => `<div class="brg"><span>${esc(namaBarang(x))}</span><b>${esc(f(x))}</b></div>`).join('');
-  const buka = g.items.filter(x => BUKA.includes(x.status));
-  let isi;
-  if (t === 'Buka') isi = !terbuka[g.id]
-    ? daftar(jumlahBawa) + '<button type="button" class="primary" data-a="buka">Terima di toko</button>'
-      + (buka.every(x => !Number(x.ambil)) && (pemilik() || x0.email === me.email) ? '<button type="button" data-a="batal">Batalkan permintaan</button>' : '')
-    : '<small>Qty yang diterima toko:</small>' + buka.map(x => inputQty(x, jumlahBawa(x), jumlahBawa(x))).join('')
-      + `<label>Nama orang toko<input class="penerima"></label>
-      <label>Alasan (wajib kalau ada yang ditolak)<input class="alasan"></label>
-      <label>Foto (wajib kalau ada yang ditolak)<input type="file" class="fotoBrg" accept="image/*"></label>
-      <label>Tanda tangan orang toko</label><canvas class="ttd" width="600" height="240" aria-label="Kotak tanda tangan"></canvas>
-      <button type="button" data-a="hapus">Hapus tanda tangan</button><button type="button" class="primary" data-a="terima">Simpan tanda terima</button>`;
-  else if (t === 'Tunggu balik') isi = daftar(x => 'ditolak ' + (x.tolak || 0)) + `<div class="warn">${esc(g.items.map(x => x.alasan).find(Boolean) || '')}</div>`
-    + (pemilik() ? '<button type="button" class="primary" data-a="balik">Barang sudah balik ke gudang</button>' : '<small>Serahkan ke gudang, owner yang konfirmasi.</small>');
-  else isi = daftar(x => x.status === 'Tidak disetujui' ? 'batal' : x.status === 'Diterima' ? 'diterima ' + x.terima : `diterima ${x.terima || 0}, ditolak ${x.tolak || 0}`)
-    + (g.items.some(x => x.alasan) ? `<div class="warn">${esc(g.items.map(x => x.alasan).find(Boolean))}</div>` : '');
-  return `<div class="card" data-id="${esc(g.id)}">${kepala}${isi}</div>`;
-}
-function papanTtd(el, id) {
-  const c = el.querySelector('canvas'); if (!c) return;
-  const g = c.getContext('2d');
-  const bersih = () => { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); terbuka[id].ttd = false; };
-  g.lineWidth = 3; g.lineCap = 'round'; bersih();
-  const titik = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
-  let gambarTtd = false;
-  c.onpointerdown = e => { e.preventDefault(); gambarTtd = true; c.setPointerCapture(e.pointerId); g.beginPath(); g.moveTo(...titik(e)); };
-  c.onpointermove = e => { if (!gambarTtd) return; g.lineTo(...titik(e)); g.strokeStyle = '#111'; g.stroke(); terbuka[id].ttd = true; };
-  c.onpointerup = c.onpointercancel = () => gambarTtd = false;
-  el.querySelector('[data-a="hapus"]').onclick = bersih;
-}
-function pasang(el) {
-  const id = el.dataset.id, on = (a, f) => { const b = el.querySelector(`[data-a="${a}"]`); if (b) b.onclick = () => f(b); };
-  on('batal', b => batal(b, id));
-  on('terima', b => terima(el, b, id));
-  on('balik', b => balik(b, id));
-  on('buka', () => {
-    terbuka[id] = {};
-    const g = grup().find(g => g.id === id), t = document.createElement('div');
-    t.innerHTML = kartu(g, 'Buka');
-    const baru = t.firstChild; el.replaceWith(baru); pasang(baru); papanTtd(baru, id);
-    baru.querySelector('.fotoBrg').onchange = async e => {
-      const f = e.target.files[0]; if (!f) return;
-      try { terbuka[id].foto = await shrink(f); } catch (err) { fail(err); }
-    };
-  });
+const teksJenis = { LANGSUNG: 'Langsung, tidak kembali', SEMENTARA: 'Sementara, sisa balik ke gudang', PINJAM: 'Pinjam, tetap milik Orinesia' };
+function kartuSj(h) {
+  const sisa = h.barang.reduce((n, b) => n + b.sisa, 0);
+  const sudah = tandaTerima.filter(r => r[2] === h.no);
+  return `<details class="card" data-sj="${esc(h.no)}"${sjBuka === h.no ? ' open' : ''}>
+    <summary>${esc(h.no)}<small>${esc([h.pic, punyaSaya(h) ? 'punya kamu' : '', 'sisa ' + sisa].filter(Boolean).join(' · '))}</small></summary>
+    ${h.tujuan ? `<small>Tujuan: ${esc(h.tujuan)}</small>` : ''}
+    ${h.barang.map(b => `<div class="brg"><span>${esc(b.nama)}<small>${esc(teksJenis[b.jenis] || b.jenis)}${b.harus ? ' · kembali ' + esc(dariSheet(b.harus)) : ''}</small></span><b>sisa ${b.sisa}</b></div>`).join('')}
+    <div class="form">${sisa ? '<button type="button" class="primary" data-a="buka">Bagikan ke toko / event</button>' : '<small>Sudah habis dibagikan.</small>'}</div>
+    ${sudah.length ? `<details class="sisa"><summary>Sudah dibagikan (${sudah.length})</summary>${sudah.map(r => `<div class="brg"><span>${esc(r[3])}<small>${esc([dariSheet(r[0]), r[5]].filter(Boolean).join(' · '))}</small></span><b>${esc(r[10])}</b></div>`).join('')}</details>` : ''}
+  </details>`;
 }
 function gambar() {
-  terbuka = {};
-  const semua = grup().reverse().map(g => ({ g, t: tahap(g.items) }));
-  $('brgList').innerHTML = Object.keys(JUDUL).map(t => {
-    const list = semua.filter(x => x.t === t).slice(0, t === 'Selesai' ? 5 : 50);
-    return list.length ? `<details class="lipat"${t === 'Selesai' ? '' : ' open'}><summary>${JUDUL[t]} (${list.length})</summary>${list.map(x => kartu(x.g, t)).join('')}</details>` : '';
-  }).join('') || '<div class="card">Belum ada permintaan.</div>';
-  $('brgList').querySelectorAll('.card[data-id]').forEach(pasang);
+  const aktif = suratJalan.filter(h => h.status === 'Dibawa tim').sort((a, b) => punyaSaya(b) - punyaSaya(a) || b.no.localeCompare(a.no));
+  $('brgList').innerHTML = aktif.map(kartuSj).join('') || '<div class="card">Belum ada surat jalan berstatus "Dibawa tim". Surat jalan dibuat gudang.</div>';
+  $('brgList').querySelectorAll('[data-sj]').forEach(el => {
+    const b = el.querySelector('[data-a="buka"]');
+    if (b) b.onclick = () => formBagi(el, suratJalan.find(h => h.no === el.dataset.sj));
+  });
 }
 
-// Form minta kirim
-function formMinta() {
-  $('mQ').value = $('mToko').value = $('mCat').value = ''; $('mHasil').innerHTML = '';
-  const baris1 = b => `<div class="brg"><span>${esc(b.nama)}<small>${esc(teksStok(b.kode))}</small></span><input type="number" min="0" inputmode="numeric" data-kode="${esc(b.kode)}" placeholder="Qty" aria-label="Qty ${esc(b.nama)}"></div>`;
-  const lipat = (judul, isi) => `<details class="kat"><summary>${judul}<b></b></summary>${isi}</details>`;
-  $('mBarang').innerHTML = Object.entries(KATEGORI).map(([awalan, judul]) => {
-    const list = barang.filter(b => (KATEGORI[b.kode.slice(0, 3)] ? b.kode.slice(0, 3) : '') === awalan);
-    return list.length ? lipat(judul, list.map(baris1).join('')) : '';
-  }).join('') + lipat('Lainnya (di luar daftar)', `<label>Nama barang<input id="mLain" placeholder="Contoh: standing acrylic"></label><div class="brg"><span>Jumlah</span><input type="number" min="0" inputmode="numeric" data-kode="LAIN" placeholder="Qty" aria-label="Qty barang lain"></div>`);
+function papanTtd(c, state) {
+  const g = c.getContext('2d');
+  const bersih = () => { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); state.ttd = false; };
+  g.lineWidth = 3; g.lineCap = 'round'; bersih();
+  const titik = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  let tekan = false;
+  c.onpointerdown = e => { e.preventDefault(); tekan = true; c.setPointerCapture(e.pointerId); g.beginPath(); g.moveTo(...titik(e)); };
+  c.onpointermove = e => { if (!tekan) return; g.lineTo(...titik(e)); g.strokeStyle = '#111'; g.stroke(); state.ttd = true; };
+  c.onpointerup = c.onpointercancel = () => tekan = false;
+  return bersih;
 }
-const KATEGORI = { WOB: 'Wobbler', DSP: 'Display', BNR: 'Banner', '': 'Barang lain di daftar' };
-// Tandai kategori yang sudah diisi supaya kelihatan walau terlipat
-$('mBarang').oninput = e => {
-  const d = e.target.closest('details'); if (!d) return;
-  const n = [...d.querySelectorAll('input[data-kode]')].filter(i => Number(i.value) > 0).length;
-  d.querySelector('summary b').textContent = n ? ` · ${n} dipilih` : '';
-};
-$('mQ').oninput = () => {
-  $('mToko').value = '';
-  const kata = $('mQ').value.toLowerCase().split(/\s+/).filter(Boolean);
-  const list = kata.length ? master.outlets.filter(o => kata.every(k => (o.outlet + ' ' + o.partner + ' ' + o.area).toLowerCase().includes(k))).slice(0, 15) : [];
-  $('mHasil').innerHTML = list.map(o => `<button type="button" data-o="${esc(o.outlet)}">${esc(o.outlet)}<small>${esc(o.area)}</small></button>`).join('');
-};
-$('mHasil').onclick = e => {
-  const b = e.target.closest('button'); if (!b) return;
-  $('mToko').value = $('mQ').value = b.dataset.o; $('mHasil').innerHTML = '';
-};
-let idBaru = '';
-$('btnMinta').onclick = async () => {
-  const toko = $('mToko').value;
-  const pilih = [...$('mBarang').querySelectorAll('input')].map(i => ({ kode: i.dataset.kode, qty: parseInt(i.value, 10) || 0 })).filter(x => x.qty > 0);
-  if (!toko) return toast('Pilih toko dulu.');
+
+function formBagi(el, h) {
+  sjBuka = h.no;
+  const state = { event: false, toko: '', foto: '', ttd: false, kirim: null };
+  const kotak = el.querySelector('.form');
+  kotak.innerHTML = `<div class="seg"><button type="button" class="on" data-t="toko">Toko</button><button type="button" data-t="event">Event</button></div>
+    <div class="untukToko"><label>Toko<input type="search" class="cariToko" autocomplete="off" placeholder="Ketik nama toko, mall, atau kota"></label><div class="hasil"></div></div>
+    <div class="untukEvent hide"><label>Nama event<input class="event"></label></div>
+    <small>Jumlah yang diterima:</small>
+    ${h.barang.map((b, i) => b.sisa ? `<div class="brg"><span>${esc(b.nama)}<small>sisa ${b.sisa}</small></span><input type="number" min="0" max="${b.sisa}" inputmode="numeric" data-i="${i}" placeholder="Qty" aria-label="Qty ${esc(b.nama)}"></div>` : '').join('')}
+    <label>Nama penerima<input class="penerima"></label>
+    <label>Foto<input type="file" class="foto" accept="image/*" capture="environment"></label>
+    <label class="labelTtd">Tanda tangan penerima</label><canvas class="ttd" width="600" height="240" aria-label="Kotak tanda tangan"></canvas>
+    <button type="button" data-a="hapus">Hapus tanda tangan</button><button type="button" class="primary" data-a="simpan">Simpan</button>`;
+  const q = s => kotak.querySelector(s);
+  q('[data-a="hapus"]').onclick = papanTtd(q('canvas'), state);
+  kotak.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+    state.event = b.dataset.t === 'event';
+    kotak.querySelectorAll('.seg button').forEach(x => x.classList.toggle('on', x === b));
+    q('.untukToko').classList.toggle('hide', state.event); q('.untukEvent').classList.toggle('hide', !state.event);
+    q('.labelTtd').textContent = 'Tanda tangan penerima' + (state.event ? ' (tidak wajib)' : '');
+  });
+  q('.cariToko').oninput = () => {
+    state.toko = '';
+    const kata = q('.cariToko').value.toLowerCase().split(/\s+/).filter(Boolean);
+    const list = kata.length ? master.outlets.filter(o => kata.every(k => (o.outlet + ' ' + o.partner + ' ' + o.area).toLowerCase().includes(k))).slice(0, 10) : [];
+    q('.hasil').innerHTML = list.map(o => `<button type="button" data-o="${esc(o.outlet)}">${esc(o.outlet)}<small>${esc(o.area)}</small></button>`).join('');
+  };
+  q('.hasil').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    state.toko = q('.cariToko').value = b.dataset.o; q('.hasil').innerHTML = '';
+  };
+  q('.foto').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { state.foto = await shrink(f); } catch (err) { state.foto = ''; fail(err); }
+  };
+  q('[data-a="simpan"]').onclick = () => simpan(kotak, h, state);
+}
+
+async function simpan(kotak, h, state) {
+  const q = s => kotak.querySelector(s), btn = q('[data-a="simpan"]');
+  const toko = state.event ? q('.event').value.trim() : state.toko, penerima = q('.penerima').value.trim();
+  let salah = false;
+  const pilih = [...kotak.querySelectorAll('input[data-i]')].map(i => {
+    const b = h.barang[i.dataset.i], qty = Number(i.value || 0);
+    if (!Number.isInteger(qty) || qty < 0 || qty > b.sisa) salah = true;
+    return { ...b, qty };
+  }).filter(x => x.qty > 0);
+  if (!toko) return toast(state.event ? 'Isi nama event.' : 'Pilih toko dulu.');
+  if (salah) return toast('Qty tidak boleh lebih dari sisa.');
   if (!pilih.length) return toast('Isi qty minimal 1 barang.');
-  const namaLain = $('mLain').value.trim();
-  if (pilih.some(p => p.kode === 'LAIN') && !namaLain) return toast('Tulis nama barang lainnya.');
+  if (!penerima) return toast('Isi nama penerima.');
+  if (!state.foto) return toast('Ambil foto dulu.');
+  if (!state.event && !state.ttd) return toast('Minta tanda tangan penerima dulu.');
+  const ttdData = state.ttd ? q('canvas').toDataURL('image/jpeg', 0.8) : '';
   const login = signIn();
-  $('btnMinta').disabled = true; $('btnMinta').textContent = 'Mengirim...';
+  btn.disabled = true; btn.textContent = 'Menyimpan...';
   try {
     await login;
-    idBaru = idBaru || 'P-' + wib().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+    // ID tetap sama kalau tombol ditekan lagi setelah gagal, supaya tidak dobel
+    const tanda = JSON.stringify([toko, penerima, pilih.map(p => [p.kode, p.jenis, p.qty])]);
+    if (!state.kirim || state.kirim.tanda !== tanda)
+      state.kirim = { tanda, id: 'D-' + wib().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 7).toUpperCase() };
+    const k = state.kirim;
     await mktLoad();
-    if (!baris.some(x => x.id === idBaru)) {
-      const lebih = pilih.find(p => tersedia(p.kode) != null && p.qty > tersedia(p.kode));
-      if (lebih) throw new Error(`${namaBarang(lebih)}: tersedia cuma ${tersedia(lebih.kode)}.`);
-      const now = serial(), catatan = $('mCat').value.trim();
-      const sj = nomorSj(baris.map(x => x.sj), kodeUntuk(partnerDari(toko)), wib().slice(0, 10));
-      await mktAppend('Permintaan', pilih.map(p => {
-        const x = { id: idBaru, sj, kode: p.kode, nama: p.kode === 'LAIN' ? namaLain : (barang.find(b => b.kode === p.kode) || {}).nama, toko, partner: partnerDari(toko), pic: me.name || me.email, minta: p.qty, status: 'Diminta', tMinta: now, catatan, email: me.email };
-        return K.map(k => x[k] === undefined ? '' : x[k]);
-      }));
+    const tercatat = tandaTerima.some(r => r[1] === k.id);
+    if (!tercatat) {
+      const baru = suratJalan.find(x => x.no === h.no);
+      if (!baru || baru.status !== 'Dibawa tim') { gambar(); throw new Error('Surat jalan ini sudah tidak berstatus Dibawa tim.'); }
+      for (const p of pilih) {
+        const sisa = (baru.barang.find(b => b.kode === p.kode && b.jenis === p.jenis) || {}).sisa || 0;
+        if (p.qty > sisa) { gambar(); throw new Error(`${p.nama}: sisa tinggal ${sisa}. Daftar diperbarui.`); }
+      }
     }
-    await mktLoad();
-    // Kalau dua orang minta bersamaan dan dapat nomor sama, yang belakangan ganti nomor
-    const punya = baris.filter(x => x.id === idBaru), dulu = baris.find(x => x.sj === punya[0].sj);
-    if (dulu && dulu.id !== idBaru) {
-      const sj = nomorSj(baris.map(x => x.sj), kodeUntuk(punya[0].partner), wib().slice(0, 10));
-      await tulis(punya, () => ({ sj })); await mktLoad();
+    const folder = await monthFolder(wib().slice(0, 7)), base = wib().slice(2, 10).replace(/-/g, '') + '_' + (h.no + ' ' + toko).replace(/\W+/g, '-').slice(0, 80);
+    k.foto = k.foto || await upload(state.foto, base + '_foto.jpg', folder);
+    if (ttdData) k.ttd = k.ttd || await upload(ttdData, base + '_ttd.jpg', folder);
+    const tgl = tglSheet(), pic = me.name || me.email;
+    if (!tercatat)
+      await mktAppend('Tanda Terima', pilih.map(p => [tgl, k.id, h.no, toko, pic, penerima, 'Diterima', '', k.foto, k.ttd || '', `${p.nama}: ${p.qty}`, p.kode, p.qty, p.jenis]));
+    const pinjam = pilih.filter(p => p.jenis === 'PINJAM');
+    if (pinjam.length) {
+      const ada = (await mktRead('Barang di Toko!A2:H')).filter(r => r[7] === k.foto).map(r => r[2]);
+      const rows = pinjam.filter(p => !ada.includes(p.kode)).map(p => [tgl, h.no, p.kode, p.nama, p.qty, toko, pic, k.foto, 'Di toko']);
+      if (rows.length) await mktAppend('Barang di Toko', rows);
     }
-    const nomor = (baris.find(x => x.id === idBaru) || {}).sj;
-    idBaru = ''; formMinta(); gambar(); toast('Terkirim. ' + nomor);
-  } catch (e) { fail(e); }
-  $('btnMinta').disabled = false; $('btnMinta').textContent = 'Minta kirim';
-};
+    state.kirim = null;
+    await mktLoad(); gambar(); toast('Tersimpan: ' + toko);
+  } catch (e) { fail(e); btn.disabled = false; btn.textContent = 'Simpan'; }
+}
 
 async function tabBarang() {
   const login = signIn();
   show('brg');
   $('brgList').innerHTML = '<div class="card">Memuat...</div>';
-  try { await login; await mktLoad(); formMinta(); gambar(); }
+  try { await login; await mktLoad(); gambar(); }
   catch (e) { $('brgList').innerHTML = ''; fail(e); }
 }
 $('tabBrg').onclick = tabBarang;
+
+// Barang pinjaman di toko yang sedang dikunjungi: cek kondisinya (kolom J dan K)
+let pinjamToko = '';
+async function tampilPinjam() {
+  const toko = $('outlet').value;
+  if (!toko || !token || Date.now() >= expires) { pinjamToko = ''; $('pinjam').innerHTML = ''; return; }
+  if (toko === pinjamToko) return;
+  pinjamToko = toko; $('pinjam').innerHTML = '';
+  let rows;
+  try { rows = await mktRead('Barang di Toko!A2:M'); } catch (e) { pinjamToko = ''; return; }
+  if ($('outlet').value !== toko) return;
+  const ada = rows.map((r, i) => ({ r, n: i + 2 })).filter(x => x.r[5] === toko && x.r[8] === 'Di toko');
+  if (!ada.length) return;
+  $('pinjam').innerHTML = '<div class="sebelum"><b>Barang pinjaman di toko ini, cek kondisinya:</b>' + ada.map(({ r, n }) =>
+    `<div class="brg"><span>${esc(r[3] || r[2])} (${esc(r[4])})<small>ditaruh ${esc(dariSheet(r[0]))}${r[9] ? ' · dicek ' + esc(dariSheet(r[9])) : ''}</small></span>
+    <select data-n="${n}" aria-label="Kondisi ${esc(r[3] || r[2])}">${opts(['Bagus', 'Rusak', 'Tidak ada'], 'Kondisi').replace(`<option>${esc(r[10] || '-')}</option>`, `<option selected>${esc(r[10])}</option>`)}</select></div>`).join('') + '</div>';
+  $('pinjam').querySelectorAll('select').forEach(s => s.onchange = async () => {
+    if (!s.value) return;
+    const login = signIn(), { r, n } = ada.find(x => x.n === Number(s.dataset.n));
+    try {
+      await login;
+      const kini = (await mktRead(`Barang di Toko!A${n}:I${n}`))[0] || [];
+      if (kini[1] !== r[1] || kini[2] !== r[2] || kini[5] !== toko) { pinjamToko = ''; tampilPinjam(); throw new Error('Daftar berubah, pilih lagi kondisinya.'); }
+      await mktUpdate([{ range: `Barang di Toko!J${n}:K${n}`, values: [[tglSheet(), s.value]] }]);
+      toast('Kondisi tersimpan.');
+    } catch (e) { fail(e); }
+  });
+}

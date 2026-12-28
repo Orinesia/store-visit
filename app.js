@@ -354,6 +354,7 @@ function lalu(v) {
 }
 function infoToko() {
   if (master) tandaiHarga();
+  if (typeof tampilPinjam === 'function') tampilPinjam();
   const o = $('outlet').value, v = master && master.last && master.last[o];
   if (!o || !master.last) { $('terakhir').innerHTML = ''; return; }
   if (!v) { $('terakhir').innerHTML = '<div class="sebelum">Belum pernah dikunjungi</div>'; return; }
