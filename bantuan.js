@@ -4,24 +4,21 @@
 const namaVideo = n => n.replace(/\.[a-z0-9]+$/i, '').replace(/\s*\(\d+\)$/, '');
 const linkVideo = id => `https://drive.google.com/file/d/${id}/view`;
 
+// Video diputar di halaman Drive (layar penuh); pemutar tempel di dalam kartu kontrolnya bertumpuk di HP
 function kartuVideo(v) {
   const publik = (v.permissionIds || []).includes('anyoneWithLink'), judul = namaVideo(v.name);
   const wa = 'https://wa.me/?text=' + encodeURIComponent(`Cara pakai Orinesia: ${judul}\n${linkVideo(v.id)}`);
-  return `<div class="vid" data-v="${esc(v.id)}"><h3>${esc(judul)}</h3><div class="putar"><button type="button" class="primary" data-a="putar">Putar video</button></div>
-    ${publik ? `<a class="tombol" href="${esc(wa)}" target="_blank" rel="noopener">Kirim lewat WhatsApp</a><button type="button" data-a="qr">Tampilkan QR</button><div class="qr"></div>`
-      : '<small class="warn">SPG belum bisa buka: di Drive, ubah akses video ini jadi "Siapa saja yang punya link".</small>'}
-    <a class="tombol" href="${esc(linkVideo(v.id))}" target="_blank" rel="noopener">Buka di Drive</a></div>`;
+  return `<div class="vid" data-v="${esc(v.id)}"><h3>${esc(judul)}</h3><div class="aksi">
+    <a class="utama" href="${esc(linkVideo(v.id))}" target="_blank" rel="noopener">▶ Putar</a>
+    ${publik ? `<a href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a><button type="button" data-a="qr">QR</button>` : ''}</div>
+    ${publik ? '<div class="qr"></div>' : '<small class="warn">SPG belum bisa buka: di Drive, ubah akses video ini jadi "Siapa saja yang punya link".</small>'}</div>`;
 }
 function pasangVideo(el) {
-  const id = el.dataset.v;
-  el.querySelector('[data-a="putar"]').onclick = () => {
-    el.querySelector('.putar').innerHTML = `<iframe src="https://drive.google.com/file/d/${encodeURIComponent(id)}/preview" allow="autoplay; fullscreen" allowfullscreen title="Video"></iframe>`;
-  };
   const b = el.querySelector('[data-a="qr"]');
   if (b) b.onclick = () => {
     const kotak = el.querySelector('.qr');
     if (kotak.innerHTML) { kotak.innerHTML = ''; return; }
-    const q = qrcode(0, 'M'); q.addData(linkVideo(id)); q.make();
+    const q = qrcode(0, 'M'); q.addData(linkVideo(el.dataset.v)); q.make();
     kotak.innerHTML = q.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
   };
 }

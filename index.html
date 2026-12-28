@@ -17,7 +17,7 @@ main{max-width:640px;margin:0 auto;padding:12px 12px 90px}
 h3{margin:0 0 10px;font-size:15px}
 label{display:block;font-size:13px;color:var(--mut);margin:8px 0 4px}
 input,select,textarea{width:100%;font:inherit;padding:11px;border:1px solid var(--line);border-radius:8px;background:#fff}
-button{font:inherit;cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:8px;padding:11px 14px}
+button{font:inherit;color:var(--g);cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:8px;padding:11px 14px}
 .primary{width:100%;background:var(--g);border-color:var(--g);color:#fff;font-weight:600}
 button:disabled{opacity:.5}
 .seg{display:flex;gap:8px}.seg button{flex:1}
@@ -70,9 +70,10 @@ summary{font-weight:600;cursor:pointer;padding:4px 0}
 .hasil button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0}.hasil small{display:block;opacity:.65}
 nav button{font-size:12px;padding:16px 1px}
 #btnOut{width:100%}
-.putar iframe{width:100%;aspect-ratio:9/16;max-height:70vh;border:0;border-radius:8px;background:#000}
-.tombol{display:block;text-align:center;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:8px;padding:11px;margin-top:8px}
-.card [data-a="qr"]{margin-top:8px}.qr svg{display:block;width:220px;height:220px;margin:8px auto}
+.vid h3{margin:0 0 8px;font-size:15px}.aksi{display:flex;gap:6px}
+.aksi>*,.card .aksi button[data-a]{flex:1;width:auto;margin:0;padding:8px 4px;font-size:13px;line-height:1.4;text-align:center;text-decoration:none;color:var(--g);border:1px solid var(--line);border-radius:8px;background:#fff}
+.aksi .utama{background:var(--g);border-color:var(--g);color:#fff;font-weight:600}
+.qr svg{display:block;width:220px;height:220px;margin:8px auto}
 #who{background:none;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:20px;padding:7px 14px;font-size:14px}#who:empty{display:none}
 .idcard{display:block;width:100%;max-width:360px;margin:0 auto 12px;border-radius:12px;border:1px solid var(--line)}
 </style>
@@ -146,12 +147,12 @@ nav button{font-size:12px;padding:16px 1px}
 </nav>
 <div id="msg" class="hide" role="status"></div>
 
-<script src="config.js?v=9"></script>
+<script src="config.js?v=10"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app.js?v=9"></script>
-<script src="barang.js?v=9"></script>
-<script src="profil.js?v=9"></script>
-<script src="qr.js?v=9"></script>
-<script src="bantuan.js?v=9"></script>
+<script src="app.js?v=10"></script>
+<script src="barang.js?v=10"></script>
+<script src="profil.js?v=10"></script>
+<script src="qr.js?v=10"></script>
+<script src="bantuan.js?v=10"></script>
 </body>
 </html>
