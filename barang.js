@@ -33,6 +33,38 @@ async function mktLoad() {
   }) }));
 }
 
+// Kunci: hanya satu HP yang boleh "cek sisa lalu tulis" pada satu waktu. Google menolak named range ber-ID sama,
+// jadi membuatnya = mengambil kunci. Kunci yang tertinggal (HP mati di tengah jalan) dibuang setelah 45 detik.
+const KUNCI = 'kunci_app';
+const mktBatch = requests => mktPost('https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.MKT_ID + ':batchUpdate', { requests });
+const jeda = ms => new Promise(r => setTimeout(r, ms));
+async function denganKunci(kerja) {
+  let lama = '', sejak = 0;
+  for (let coba = 0; ; coba++) {
+    try {
+      await mktBatch([{ addNamedRange: { namedRange: { namedRangeId: KUNCI, name: KUNCI + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        range: { sheetId: 102, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 } } } }]);
+      break;
+    } catch (e) {
+      const ada = ((await api('https://sheets.googleapis.com/v4/spreadsheets/' + CONFIG.MKT_ID + '?fields=namedRanges')).namedRanges || []).find(n => n.namedRangeId === KUNCI);
+      if (coba >= 40 || (!ada && coba >= 3)) throw e;
+      if (ada && ada.name !== lama) { lama = ada.name; sejak = Date.now(); }
+      else if (ada && Date.now() - sejak > 45000) await mktBatch([{ deleteNamedRange: { namedRangeId: KUNCI } }]).catch(() => {});
+      await jeda(1500);
+    }
+  }
+  try { return await kerja(); }
+  finally { await mktBatch([{ deleteNamedRange: { namedRangeId: KUNCI } }]).catch(() => {}); }
+}
+
+// HP yang masih menyimpan app versi lama dimuat ulang sebelum boleh menyimpan
+const VERSI = (document.querySelector('script[src^="barang.js"]').getAttribute('src').split('?v=')[1]) || '';
+async function pastikanVersiBaru() {
+  let kini = '';
+  try { kini = ((await (await fetch('index.html?t=' + Date.now(), { cache: 'no-store' })).text()).match(/barang\.js\?v=(\d+)/) || [])[1]; } catch (e) { return; }
+  if (kini && kini !== VERSI) { setTimeout(() => location.replace(location.pathname + '?v=' + kini), 1500); throw new Error('Ada versi baru. App dimuat ulang, ulangi ya.'); }
+}
+
 // Kolom PIC harus sama persis (besar kecil huruf diabaikan) dengan nama akun Google atau nama di tab Profil.
 // Owner melihat semua SJ.
 const rapi = n => String(n || '').trim().toLowerCase();
@@ -93,6 +125,11 @@ function formBagi(el, h) {
     kotak.querySelectorAll('.seg button').forEach(x => x.classList.toggle('on', x === b));
     q('.untukToko').classList.toggle('hide', state.event); q('.untukEvent').classList.toggle('hide', !state.event);
     q('.labelTtd').textContent = 'Tanda tangan penerima' + (state.event ? ' (tidak wajib)' : '');
+    kotak.querySelectorAll('input[data-i]').forEach(i => {
+      if (h.barang[i.dataset.i].jenis !== 'PINJAM') return;
+      i.disabled = state.event; if (state.event) i.value = '';
+      i.closest('.brg').querySelector('small').textContent = state.event ? 'Barang pinjam tidak bisa untuk event' : 'sisa ' + h.barang[i.dataset.i].sisa;
+    });
   });
   q('.cariToko').oninput = () => {
     state.toko = '';
@@ -123,6 +160,7 @@ async function simpan(kotak, h, state) {
   }).filter(x => x.qty > 0);
   if (lebih) return toast(`Sisa di surat jalan tinggal ${lebih.sisa}`);
   if (salah) return toast('Qty harus angka bulat.');
+  if (state.event && pilih.some(p => p.jenis === 'PINJAM')) return toast('Barang PINJAM tidak bisa untuk event.');
   if (!toko) return toast(state.event ? 'Isi nama event.' : 'Pilih toko dulu.');
   if (!pilih.length) return toast('Isi qty minimal 1 barang.');
   if (!penerima) return toast('Isi nama penerima.');
@@ -138,28 +176,34 @@ async function simpan(kotak, h, state) {
     if (!state.kirim || state.kirim.tanda !== tanda)
       state.kirim = { tanda, id: 'D-' + wib().slice(2, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 7).toUpperCase() };
     const k = state.kirim;
-    await mktLoad();
-    const tercatat = tandaTerima.some(r => r[1] === k.id);
-    if (!tercatat) {
+    await pastikanVersiBaru();
+    // Sisa dibaca ulang dari Sheet; true kalau kiriman ini sudah pernah tercatat
+    const cekSisa = async () => {
+      await mktLoad();
+      if (tandaTerima.some(r => r[1] === k.id)) return true;
       const baru = suratJalan.find(x => x.no === h.no);
       if (!baru || baru.status !== 'Dibawa tim') { gambar(); throw new Error('Surat jalan ini sudah tidak berstatus Dibawa tim.'); }
       for (const p of pilih) {
         const sisa = (baru.barang.find(b => b.kode === p.kode && b.jenis === p.jenis) || {}).sisa || 0;
         if (p.qty > sisa) { gambar(); throw new Error(`Sisa di surat jalan tinggal ${sisa} (${p.nama}). Daftar diperbarui.`); }
       }
-    }
+      return false;
+    };
+    await cekSisa();
     const folder = await monthFolder(wib().slice(0, 7)), base = wib().slice(2, 10).replace(/-/g, '') + '_' + (h.no + ' ' + toko).replace(/\W+/g, '-').slice(0, 80);
     k.foto = k.foto || await upload(state.foto, base + '_foto.jpg', folder);
     if (ttdData) k.ttd = k.ttd || await upload(ttdData, base + '_ttd.jpg', folder);
     const tgl = tglSheet(), pic = me.name || me.email;
-    if (!tercatat)
-      await mktAppend('Tanda Terima', pilih.map(p => [tgl, k.id, h.no, toko, pic, penerima, 'Diterima', '', k.foto, k.ttd || '', `${p.nama}: ${p.qty}`, p.kode, p.qty, p.jenis]));
-    const pinjam = pilih.filter(p => p.jenis === 'PINJAM');
-    if (pinjam.length) {
-      const ada = (await mktRead('Barang di Toko!A2:H')).filter(r => r[7] === k.foto).map(r => r[2]);
-      const rows = pinjam.filter(p => !ada.includes(p.kode)).map(p => [tgl, h.no, p.kode, p.nama, p.qty, toko, pic, k.foto, 'Di toko']);
-      if (rows.length) await mktAppend('Barang di Toko', rows);
-    }
+    await denganKunci(async () => {
+      if (!(await cekSisa()))
+        await mktAppend('Tanda Terima', pilih.map(p => [tgl, k.id, h.no, toko, pic, penerima, 'Diterima', '', k.foto, k.ttd || '', `${p.nama}: ${p.qty}`, p.kode, p.qty, p.jenis]));
+      const pinjam = pilih.filter(p => p.jenis === 'PINJAM');
+      if (pinjam.length) {
+        const ada = (await mktRead('Barang di Toko!A2:H')).filter(r => r[7] === k.foto).map(r => r[2]);
+        const rows = pinjam.filter(p => !ada.includes(p.kode)).map(p => [tgl, h.no, p.kode, p.nama, p.qty, toko, pic, k.foto, 'Di toko']);
+        if (rows.length) await mktAppend('Barang di Toko', rows);
+      }
+    });
     state.kirim = null;
     await mktLoad(); gambar(); toast('Tersimpan: ' + toko);
   } catch (e) { fail(e); btn.disabled = false; btn.textContent = 'Simpan'; }
@@ -169,7 +213,7 @@ async function tabBarang() {
   const login = signIn();
   show('brg');
   $('brgList').innerHTML = '<div class="card">Memuat...</div>';
-  try { await login; await mktLoad(); gambar(); }
+  try { await login; await pastikanVersiBaru(); await mktLoad(); gambar(); }
   catch (e) { $('brgList').innerHTML = ''; fail(e); }
 }
 $('tabBrg').onclick = tabBarang;
