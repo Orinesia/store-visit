@@ -66,7 +66,11 @@ summary{font-weight:600;cursor:pointer}
 .card button+button{margin-top:8px}.card button[data-a]{width:100%;margin-top:8px}
 .ttd{width:100%;aspect-ratio:5/2;border:1px dashed var(--mut);border-radius:8px;background:#fff;touch-action:none}
 .hasil button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0}.hasil small{display:block;opacity:.65}
-nav button{font-size:13px;padding:16px 4px}
+nav button{font-size:12px;padding:16px 1px}
+#btnOut{width:100%}
+.putar iframe{width:100%;aspect-ratio:9/16;max-height:70vh;border:0;border-radius:8px;background:#000}
+.tombol{display:block;text-align:center;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:8px;padding:11px;margin-top:8px}
+.card [data-a="qr"]{margin-top:8px}.qr svg{display:block;width:220px;height:220px;margin:8px auto}
 #who{background:none;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:20px;padding:7px 14px;font-size:14px}#who:empty{display:none}
 .idcard{display:block;width:100%;max-width:360px;margin:0 auto 12px;border-radius:12px;border:1px solid var(--line)}
 </style>
@@ -131,17 +135,21 @@ nav button{font-size:13px;padding:16px 4px}
     <div id="brgList"></div>
   </section>
 
-  <section id="profil" class="hide"><div id="pfBody"></div></section>
+  <section id="profil" class="hide"><div id="pfBody"></div><button type="button" id="btnOut">Keluar akun</button></section>
+
+  <section id="video" class="hide"><p class="grp">Video cara pakai</p><div id="vdList"></div><p class="grp">FAQ</p><div id="faqList"></div></section>
 </main>
 <nav id="nav" class="hide">
-  <button id="tabForm" class="on">Input Visit</button><button id="tabFu">Follow Up</button><button id="tabBrg">Barang</button><button id="tabPlan">Rencana</button><button id="btnOut">Keluar</button>
+  <button id="tabForm" class="on">Input Visit</button><button id="tabFu">Follow Up</button><button id="tabBrg">Barang</button><button id="tabPlan">Rencana</button><button id="tabVideo">Video</button><button id="tabPf">Profil</button>
 </nav>
 <div id="msg" class="hide" role="status"></div>
 
-<script src="config.js?v=6"></script>
+<script src="config.js?v=7"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app.js?v=6"></script>
-<script src="barang.js?v=6"></script>
-<script src="profil.js?v=6"></script>
+<script src="app.js?v=7"></script>
+<script src="barang.js?v=7"></script>
+<script src="profil.js?v=7"></script>
+<script src="qr.js?v=7"></script>
+<script src="bantuan.js?v=7"></script>
 </body>
 </html>

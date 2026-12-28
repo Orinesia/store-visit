@@ -4,5 +4,6 @@ const CONFIG = {
   SPREADSHEET_ID: '1C8V-cieHkkTbix8aAPeiS7w4vofMkzDtrPlZAb4qMU8',
   FOLDER_ID: '1h3ya3DON020QWROlQb1L-QD8BSFttGOm',
   MKT_ID: '1aZjLmYABt34FJA1k5XxukvW72ZTnZvXDk3aRQgv8krc', // file gudang marketing tools
+  VIDEO_ID: '1AXcGWZ1R-OZoHglm-BMxK4dNC5ilmHug', // folder Video Cara Pakai
   OWNER: 'orinesia.general.01@gmail.com' // yang boleh approve
 };

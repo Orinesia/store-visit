@@ -32,4 +32,4 @@ async function perbarui() {
   try { localStorage.setItem(KEY_KARTU, JSON.stringify(k)); } catch (e) {}
   isiProfil(k);
 }
-$('who').onclick = tabProfil;
+$('who').onclick = $('tabPf').onclick = tabProfil;
