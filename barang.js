@@ -9,11 +9,12 @@ const mktUpdate = data => mktPost(MKT() + ':batchUpdate', { valueInputOption: 'R
 const tglSheet = () => Math.floor(Date.parse(wib().slice(0, 10) + 'T00:00:00Z') / 864e5 + 25569); // tanggal WIB sebagai tanggal Sheet
 const dariSheet = n => typeof n === 'number' ? new Date((n - 25569) * 864e5).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : String(n || '');
 
-let suratJalan = [], tandaTerima = [], sjBuka = '';
+let suratJalan = [], tandaTerima = [], sjBuka = '', namaProfil = '';
 const kunciBaris = (sj, kode, jenis) => [sj, kode, jenis].join('|');
 
 async function mktLoad() {
-  const [s, t] = await Promise.all([mktRead('Surat Jalan!A2:O'), mktRead('Tanda Terima!A2:N')]);
+  const [s, t, p] = await Promise.all([mktRead('Surat Jalan!A2:O'), mktRead('Tanda Terima!A2:N'), read('Profil!A2:B').catch(() => [])]);
+  namaProfil = String((p.find(r => String(r[0] || '').trim().toLowerCase() === me.email.toLowerCase()) || [])[1] || '');
   tandaTerima = t.filter(r => r[2]);
   const sj = new Map();
   s.forEach(r => {
@@ -32,28 +33,27 @@ async function mktLoad() {
   }) }));
 }
 
-// SJ milik sendiri: cocokkan PIC dengan nama akun atau nama di tab Profil (nama depan cukup)
-function namaSaya() {
-  const profil = (simpananKartu() || {}).nama;
-  return [me && me.name, profil, me && me.email.split('@')[0]].filter(Boolean).map(n => String(n).toLowerCase().split(/[^a-z]+/)[0]).filter(n => n.length > 2 && n !== 'orinesia');
-}
-const punyaSaya = h => h.pic.toLowerCase().split(/[^a-z]+/).some(k => namaSaya().includes(k));
+// Kolom PIC harus sama persis (besar kecil huruf diabaikan) dengan nama akun Google atau nama di tab Profil.
+// Owner melihat semua SJ.
+const rapi = n => String(n || '').trim().toLowerCase();
+const pemilik = () => me.email.toLowerCase() === CONFIG.OWNER;
+const punyaSaya = h => [me.name, namaProfil].filter(Boolean).map(rapi).includes(rapi(h.pic));
 
 const teksJenis = { LANGSUNG: 'Langsung, tidak kembali', SEMENTARA: 'Sementara, sisa balik ke gudang', PINJAM: 'Pinjam, tetap milik Orinesia' };
 function kartuSj(h) {
   const sisa = h.barang.reduce((n, b) => n + b.sisa, 0);
   const sudah = tandaTerima.filter(r => r[2] === h.no);
   return `<details class="card" data-sj="${esc(h.no)}"${sjBuka === h.no ? ' open' : ''}>
-    <summary>${esc(h.no)}<small>${esc([h.pic, punyaSaya(h) ? 'punya kamu' : '', 'sisa ' + sisa].filter(Boolean).join(' · '))}</small></summary>
+    <summary>${esc(h.no)}<small>${esc([h.pic, sisa ? 'sisa ' + sisa : 'Habis'].filter(Boolean).join(' · '))}</small></summary>
     ${h.tujuan ? `<small>Tujuan: ${esc(h.tujuan)}</small>` : ''}
-    ${h.barang.map(b => `<div class="brg"><span>${esc(b.nama)}<small>${esc(teksJenis[b.jenis] || b.jenis)}${b.harus ? ' · kembali ' + esc(dariSheet(b.harus)) : ''}</small></span><b>sisa ${b.sisa}</b></div>`).join('')}
+    ${h.barang.map(b => `<div class="brg"><span>${esc(b.nama)}<small>${esc(teksJenis[b.jenis] || b.jenis)}${b.harus ? ' · kembali ' + esc(dariSheet(b.harus)) : ''}</small></span><b>${b.sisa ? 'sisa ' + b.sisa : 'Habis'}</b></div>`).join('')}
     <div class="form">${sisa ? '<button type="button" class="primary" data-a="buka">Bagikan ke toko / event</button>' : '<small>Sudah habis dibagikan.</small>'}</div>
     ${sudah.length ? `<details class="sisa"><summary>Sudah dibagikan (${sudah.length})</summary>${sudah.map(r => `<div class="brg"><span>${esc(r[3])}<small>${esc([dariSheet(r[0]), r[5]].filter(Boolean).join(' · '))}</small></span><b>${esc(r[10])}</b></div>`).join('')}</details>` : ''}
   </details>`;
 }
 function gambar() {
-  const aktif = suratJalan.filter(h => h.status === 'Dibawa tim').sort((a, b) => punyaSaya(b) - punyaSaya(a) || b.no.localeCompare(a.no));
-  $('brgList').innerHTML = aktif.map(kartuSj).join('') || '<div class="card">Belum ada surat jalan berstatus "Dibawa tim". Surat jalan dibuat gudang.</div>';
+  const aktif = suratJalan.filter(h => h.status === 'Dibawa tim' && (pemilik() || punyaSaya(h))).sort((a, b) => punyaSaya(b) - punyaSaya(a) || b.no.localeCompare(a.no));
+  $('brgList').innerHTML = aktif.map(kartuSj).join('') || `<div class="card">Belum ada surat jalan "Dibawa tim" atas nama ${esc([me.name, namaProfil].filter(Boolean).join(' / '))}. Surat jalan dibuat gudang.</div>`;
   $('brgList').querySelectorAll('[data-sj]').forEach(el => {
     const b = el.querySelector('[data-a="buka"]');
     if (b) b.onclick = () => formBagi(el, suratJalan.find(h => h.no === el.dataset.sj));
@@ -80,13 +80,14 @@ function formBagi(el, h) {
     <div class="untukToko"><label>Toko<input type="search" class="cariToko" autocomplete="off" placeholder="Ketik nama toko, mall, atau kota"></label><div class="hasil"></div></div>
     <div class="untukEvent hide"><label>Nama event<input class="event"></label></div>
     <small>Jumlah yang diterima:</small>
-    ${h.barang.map((b, i) => b.sisa ? `<div class="brg"><span>${esc(b.nama)}<small>sisa ${b.sisa}</small></span><input type="number" min="0" max="${b.sisa}" inputmode="numeric" data-i="${i}" placeholder="Qty" aria-label="Qty ${esc(b.nama)}"></div>` : '').join('')}
+    ${h.barang.map((b, i) => `<div class="brg"><span>${esc(b.nama)}<small>${b.sisa ? 'sisa ' + b.sisa : ''}</small></span>${b.sisa ? `<input type="number" min="0" max="${b.sisa}" inputmode="numeric" data-i="${i}" placeholder="Qty" aria-label="Qty ${esc(b.nama)}">` : '<b>Habis</b>'}</div>`).join('')}
     <label>Nama penerima<input class="penerima"></label>
     <label>Foto<input type="file" class="foto" accept="image/*" capture="environment"></label>
     <label class="labelTtd">Tanda tangan penerima</label><canvas class="ttd" width="600" height="240" aria-label="Kotak tanda tangan"></canvas>
     <button type="button" data-a="hapus">Hapus tanda tangan</button><button type="button" class="primary" data-a="simpan">Simpan</button>`;
   const q = s => kotak.querySelector(s);
   q('[data-a="hapus"]').onclick = papanTtd(q('canvas'), state);
+  kotak.querySelectorAll('input[data-i]').forEach(i => i.oninput = () => { if (Number(i.value) > Number(i.max)) toast(`Sisa di surat jalan tinggal ${i.max}`); });
   kotak.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
     state.event = b.dataset.t === 'event';
     kotak.querySelectorAll('.seg button').forEach(x => x.classList.toggle('on', x === b));
@@ -113,14 +114,16 @@ function formBagi(el, h) {
 async function simpan(kotak, h, state) {
   const q = s => kotak.querySelector(s), btn = q('[data-a="simpan"]');
   const toko = state.event ? q('.event').value.trim() : state.toko, penerima = q('.penerima').value.trim();
-  let salah = false;
+  let lebih = null, salah = false;
   const pilih = [...kotak.querySelectorAll('input[data-i]')].map(i => {
     const b = h.barang[i.dataset.i], qty = Number(i.value || 0);
-    if (!Number.isInteger(qty) || qty < 0 || qty > b.sisa) salah = true;
+    if (!Number.isInteger(qty) || qty < 0) salah = true;
+    if (qty > b.sisa) lebih = b;
     return { ...b, qty };
   }).filter(x => x.qty > 0);
+  if (lebih) return toast(`Sisa di surat jalan tinggal ${lebih.sisa}`);
+  if (salah) return toast('Qty harus angka bulat.');
   if (!toko) return toast(state.event ? 'Isi nama event.' : 'Pilih toko dulu.');
-  if (salah) return toast('Qty tidak boleh lebih dari sisa.');
   if (!pilih.length) return toast('Isi qty minimal 1 barang.');
   if (!penerima) return toast('Isi nama penerima.');
   if (!state.foto) return toast('Ambil foto dulu.');
@@ -142,7 +145,7 @@ async function simpan(kotak, h, state) {
       if (!baru || baru.status !== 'Dibawa tim') { gambar(); throw new Error('Surat jalan ini sudah tidak berstatus Dibawa tim.'); }
       for (const p of pilih) {
         const sisa = (baru.barang.find(b => b.kode === p.kode && b.jenis === p.jenis) || {}).sisa || 0;
-        if (p.qty > sisa) { gambar(); throw new Error(`${p.nama}: sisa tinggal ${sisa}. Daftar diperbarui.`); }
+        if (p.qty > sisa) { gambar(); throw new Error(`Sisa di surat jalan tinggal ${sisa} (${p.nama}). Daftar diperbarui.`); }
       }
     }
     const folder = await monthFolder(wib().slice(0, 7)), base = wib().slice(2, 10).replace(/-/g, '') + '_' + (h.no + ' ' + toko).replace(/\W+/g, '-').slice(0, 80);
