@@ -237,28 +237,8 @@ function punyaRencana(pic, profil) {
   if (!saya.length || !nama.some(n => dikenal.includes(n))) return true;
   return nama.some(n => saya.includes(n));
 }
-// Perkiraan waktu antar toko dari titik lokasi: jarak lurus x 1,4, rata-rata 22 km/jam, tanpa data macet.
-function antar(a, b) {
-  if (!a || !b) return null;
-  const r = x => x * Math.PI / 180;
-  const h = Math.sin(r(b[0] - a[0]) / 2) ** 2 + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.sin(r(b[1] - a[1]) / 2) ** 2;
-  const lurus = 12742 * Math.asin(Math.sqrt(h));
-  if (lurus < 0.35) return { menit: 0, km: 0 };
-  return { menit: Math.max(5, Math.round(lurus * 1.4 / 22 * 12) * 5), km: Math.max(1, Math.round(lurus * 1.4)) };
-}
-const teksAntar = x => !x ? '' : x.menit ? `± ${x.menit} mnt · ${x.km} km dari atas` : 'satu lokasi dengan atas';
-const teksTotal = (jumlah, legs) => {
-  const ada = legs.filter(Boolean), m = ada.reduce((n, x) => n + x.menit, 0);
-  return `${jumlah} toko` + (m ? ` · ± ${m >= 60 ? Math.floor(m / 60) + ' j ' : ''}${m % 60} mnt jalan${ada.length < jumlah - 1 ? ' (belum semua)' : ''}` : '');
-};
-const angkaTitik = v => Number(String(v == null ? '' : v).replace(',', '.')) || 0;
-
 function susunRencana(rencana, visits, outlets, profil = []) {
-  const hari = hariIni(), per = {}, titik = {}, mati = new Set();
-  outlets.forEach(r => {
-    if (!masihAktif(r)) mati.add(r[1]);
-    else if (angkaTitik(r[9]) && angkaTitik(r[10])) titik[r[1]] = [angkaTitik(r[9]), angkaTitik(r[10])];
-  });
+  const hari = hariIni(), per = {}, mati = new Set(outlets.filter(r => !masihAktif(r)).map(r => r[1]));
   outlets = outlets.filter(masihAktif);
   let tunggu = 0;
   rencana.filter(r => r[1] && r[0] >= hari && !mati.has(r[1])).forEach(r => {
@@ -267,11 +247,11 @@ function susunRencana(rencana, visits, outlets, profil = []) {
   });
   const tanggal = Object.keys(per).sort();
   tanggal.forEach(t => per[t].sort((a, b) => a.urut - b.urut));
-  const baris = (x, i, daftar) => `<div class="baris" data-o="${esc(x.outlet)}" data-p="${esc(x.pic)}" data-titik="${titik[x.outlet] || ''}">
+  const baris = (x, i, daftar) => `<div class="baris" data-o="${esc(x.outlet)}" data-p="${esc(x.pic)}">
     <span class="pegang" aria-label="Geser urutan">☰</span><span class="no">${i + 1}</span>
-    <button type="button" class="toko ${x.selesai ? 'selesai' : ''}" data-o="${esc(x.outlet)}"><span>${esc(x.outlet)}<i>${esc(i ? teksAntar(antar(titik[daftar[i - 1].outlet], titik[x.outlet])) : '')}</i></span><small>${esc(x.selesai ? '✓' : x.pic)}</small></button></div>`;
+    <button type="button" class="toko ${x.selesai ? 'selesai' : ''}" data-o="${esc(x.outlet)}"><span>${esc(x.outlet)}</span><small>${esc(x.selesai ? '✓' : x.pic)}</small></button></div>`;
   const kartu = (t, daftar, buka) => `<details class="card hari" data-t="${t}"${buka ? ' open' : ''}>
-    <summary>${t === hari ? 'Hari ini' : esc(tglPanjang(t))}<small>${esc(teksTotal(daftar.length, daftar.slice(1).map((x, i) => antar(titik[daftar[i].outlet], titik[x.outlet]))))}</small></summary>
+    <summary>${t === hari ? 'Hari ini' : esc(tglPanjang(t))}<small>${daftar.length} toko</small></summary>
     <div class="urut">${daftar.map(baris).join('')}</div></details>`;
   const kelompok = (milikSaya, bukaPertama) => tanggal.map(t => [t, per[t].filter(x => punyaRencana(x.pic, profil) === milikSaya)])
     .filter(x => x[1].length).map((x, i) => kartu(x[0], x[1], bukaPertama && !i)).join('');
@@ -292,17 +272,14 @@ async function rencana() {
   $('out').innerHTML = '<div class="card">Memuat...</div>';
   try {
     await login;
-    const [r, v, o, p] = await Promise.all([read('Rencana!A2:K'), read('Visits!A2:AD'), read('Outlet!A2:K'), read('Profil!A2:B').catch(() => [])]);
+    const [r, v, o, p] = await Promise.all([read('Rencana!A2:K'), read('Visits!A2:AD'), read('Outlet!A2:I'), read('Profil!A2:B').catch(() => [])]);
     $('out').innerHTML = susunRencana(r, v, o, p);
   } catch (e) { $('out').innerHTML = ''; fail(e); }
 }
 // Geser urutan toko lewat pegangan. Baris lain yang dipindah, supaya sentuhan jari tidak putus.
 let antre = Promise.resolve();
 function nomori(daftar) {
-  const b = [...daftar.children], t = b.map(x => x.dataset.titik ? x.dataset.titik.split(',').map(Number) : null);
-  const legs = b.slice(1).map((x, i) => antar(t[i], t[i + 1]));
-  b.forEach((x, i) => { x.querySelector('.no').textContent = i + 1; x.querySelector('i').textContent = i ? teksAntar(legs[i - 1]) : ''; });
-  daftar.parentNode.querySelector('summary small').textContent = teksTotal(b.length, legs);
+  [...daftar.children].forEach((x, i) => { x.querySelector('.no').textContent = i + 1; });
 }
 $('out').onpointerdown = e => {
   const pegang = e.target.closest('.pegang'); if (!pegang) return;
