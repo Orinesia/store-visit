@@ -225,17 +225,29 @@ const tglPanjang = t => new Intl.DateTimeFormat('id-ID', { weekday: 'long', day:
 const tombolToko = (o, info, kelas) => `<button type="button" class="toko ${kelas || ''}" data-o="${esc(o)}"><span>${esc(o)}</span><small>${esc(info)}</small></button>`;
 // Tampilkan n pertama, sisanya dilipat
 const lipatSisa = (list, n) => list.slice(0, n).join('') + (list.length > n ? `<details class="sisa"><summary>Lihat ${list.length - n} lagi</summary>${list.slice(n).join('')}</details>` : '');
-function susunRencana(rencana, visits, outlets) {
+// Rencana dipisah per PIC: nama di kolom PIC dicocokkan ke akun yang login lewat tab Profil (email | nama).
+// Boleh ditulis "Haikal", "Andre", atau "Haikal, Andre". PIC kosong / tidak dikenal tampil ke semua orang.
+function punyaRencana(pic, profil) {
+  const depan = n => String(n || '').trim().toLowerCase().split(/[^a-z0-9]+/)[0];
+  const nama = String(pic || '').split(/[,&\/+]|\bdan\b/i).map(depan).filter(Boolean);
+  const dikenal = profil.map(p => depan(p[1])).filter(Boolean);
+  const saya = profil.filter(p => String(p[0] || '').trim().toLowerCase() === me.email.toLowerCase()).map(p => depan(p[1])).filter(Boolean);
+  if (!saya.length || !nama.some(n => dikenal.includes(n))) return true;
+  return nama.some(n => saya.includes(n));
+}
+function susunRencana(rencana, visits, outlets, profil = []) {
   const hari = hariIni(), per = {};
   let tunggu = 0;
   rencana.filter(r => r[1] && r[0] >= hari).forEach(r => {
     if (r[9] === 'Menunggu approve') tunggu++;
     if (r[9] === 'Rencana' || r[9] === 'Selesai') (per[r[0]] = per[r[0]] || []).push({ outlet: r[1], pic: r[2] || '', mall: r[6] || r[1], area: r[5] || '', selesai: r[9] === 'Selesai' });
   });
-  const jadwal = Object.keys(per).sort().map(t => {
-    return `<div class="card"><h3>${t === hari ? 'Hari ini' : esc(tglPanjang(t))}</h3>
-      ${per[t].map(x => tombolToko(x.outlet, x.selesai ? '✓' : x.pic, x.selesai ? 'selesai' : '')).join('')}</div>`;
-  }).join('');
+  const kartu = (t, daftar) => daftar.length ? `<div class="card"><h3>${t === hari ? 'Hari ini' : esc(tglPanjang(t))}</h3>
+      ${daftar.map(x => tombolToko(x.outlet, x.selesai ? '✓' : x.pic, x.selesai ? 'selesai' : '')).join('')}</div>` : '';
+  const tanggal = Object.keys(per).sort();
+  const saya = tanggal.map(t => kartu(t, per[t].filter(x => punyaRencana(x.pic, profil)))).join('');
+  const lain = tanggal.map(t => kartu(t, per[t].filter(x => !punyaRencana(x.pic, profil)))).join('');
+  const jadwal = saya + (lain ? `<details class="sisa"><summary>Rencana tim lain</summary>${lain}</details>` : '');
   const baru = visits.filter(r => r[0] && r[6] && umur(r[2]) >= 0 && umur(r[2]) < 7).sort((a, b) => String(b[1]).localeCompare(String(a[1])));
   const lama = outlets.filter(r => r[1] && (r[4] === 'A' || r[4] === 'B') && r[7]).sort((a, b) => a[7].localeCompare(b[7])).slice(0, 5);
   return (jadwal || '<div class="card">Belum ada rencana yang disetujui. Susun di tab Rencana pada Google Sheet.</div>')
@@ -251,8 +263,8 @@ async function rencana() {
   $('out').innerHTML = '<div class="card">Memuat...</div>';
   try {
     await login;
-    const [r, v, o] = await Promise.all([read('Rencana!A2:J'), read('Visits!A2:AD'), read('Outlet!A2:H')]);
-    $('out').innerHTML = susunRencana(r, v, o);
+    const [r, v, o, p] = await Promise.all([read('Rencana!A2:J'), read('Visits!A2:AD'), read('Outlet!A2:H'), read('Profil!A2:B').catch(() => [])]);
+    $('out').innerHTML = susunRencana(r, v, o, p);
   } catch (e) { $('out').innerHTML = ''; fail(e); }
 }
 // Ketuk toko di rencana = buka form dengan toko sudah terpilih
