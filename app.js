@@ -356,13 +356,27 @@ function susunRencana(rencana, visits, outlets, profil = []) {
   const kelompok = (milikSaya, bukaPertama) => tanggal.map(t => [t, per[t].filter(x => punyaRencana(x.pic, profil) === milikSaya)])
     .filter(x => x[1].length).map((x, i) => kartu(x[0], x[1], bukaPertama && !i)).join('');
   const saya = kelompok(true, true), lain = kelompok(false, false);
+  // Jadwal yang terlewat tetap tampil 7 hari supaya bisa disusulkan
+  const susul = {};
+  rencana.filter(r => r[1] && r[0] < hari && umur(r[0]) <= 7 && !mati.has(r[1]) && (r[9] === 'Terlewat' || r[9] === 'Selesai')).forEach(r => {
+    const datang = visits.filter(v => v[0] && v[6] === r[1] && v[2] >= r[0]).map(v => v[2]);
+    if (datang.length && !datang.includes(hari)) return; // sudah disusulkan di hari lain
+    if (!datang.length && r[9] === 'Selesai') return;
+    (susul[r[0]] = susul[r[0]] || []).push({ outlet: r[1], pic: r[2] || '', selesai: !!datang.length });
+  });
+  const terlewat = milikSaya => Object.keys(susul).sort().map(t => {
+    const l = susul[t].filter(x => punyaRencana(x.pic, profil) === milikSaya);
+    return l.length ? `<p class="grp">${esc(tglPanjang(t))}</p>` + l.map(x => tombolToko(x.outlet, x.selesai ? '✓' : x.pic, x.selesai ? 'selesai' : '')).join('') : '';
+  }).join('');
+  const susulSaya = terlewat(true), susulLain = terlewat(false);
+  const kartuSusul = susulSaya + susulLain ? `<details class="card susul"><summary>Terlewat, 7 hari terakhir</summary>${susulSaya}${susulLain ? `<details class="sisa"><summary>Tim lain</summary>${susulLain}</details>` : ''}</details>` : '';
   const jadwal = saya + (lain ? `<details class="sisa"><summary>Rencana tim lain</summary>${lain}</details>` : '');
   const baru = visits.filter(r => r[0] && r[6] && umur(r[2]) >= 0 && umur(r[2]) < 7).sort((a, b) => String(b[1]).localeCompare(String(a[1])));
   const lama = outlets.filter(r => r[1] && (r[4] === 'A' || r[4] === 'B') && r[7]).sort((a, b) => a[7].localeCompare(b[7])).slice(0, 5);
-  return (jadwal || '<div class="card">Belum ada rencana yang disetujui. Susun di tab Rencana pada Google Sheet.</div>')
+  return (jadwal || '<div class="card">Belum ada rencana yang disetujui. Susun di tab Rencana pada Google Sheet.</div>') + kartuSusul
     + (tunggu ? `<div class="card">${tunggu} toko masih menunggu persetujuan.</div>` : '')
     + `<div class="card"><h3>Kunjungan 7 hari terakhir</h3>${lipatSisa(baru.map(r => `<div class="item"><b>${esc(r[6])}</b> <small>${esc(lalu({ tanggal: r[2] }))} · ${esc(r[4])}</small>
-      ${r[25] ? `<div class="warn">${esc(r[25])}</div>` : ''}
+      ${kotakTemuan(r[25])}
       ${String(r[15] || '').split('\n').map((u, i) => /^https:\/\//.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">Foto ${i + 1}</a> ` : '').join('')}</div>`), 3) || 'Belum ada.'}</div>`
     + `<div class="card"><h3>Paling lama belum didatangi</h3>${lama.map(r => tombolToko(r[1], lalu({ tanggal: r[7] }))).join('') || 'Belum ada data.'}</div>`;
 }
@@ -480,6 +494,28 @@ $('fileKomp').onchange = async () => {
 
 function hariIni() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date()); }
 function umur(tanggal) { return Math.round((Date.parse(hariIni()) - Date.parse(tanggal)) / 864e5); }
+// Temuan ditampilkan sebagai kotak per produk. Merah = tidak ada / habis, kuning = menipis
+function kotakTemuan(teks) {
+  const nama = k => master ? namaSku(k.trim()) : k.trim(), per = new Map(), umum = [];
+  const chip = (t, w) => `<span class="chip ${w}">${w === 'merah' ? '✕ ' : ''}${esc(t)}</span>`;
+  const taruh = (sku, t, w) => { const n = nama(sku); if (!per.has(n)) per.set(n, []); per.get(n).push(chip(t, w)); };
+  const jenis = { 'Wobbler tidak ada': ['Wobbler', 'merah'], 'Price tag tidak ada': ['Price tag', 'merah'], 'Tester tidak ada': ['Tester', 'merah'],
+    'Tester mau habis': ['Tester mau habis', 'kuning'], 'Tester tidak di sebelah produk': ['Tester jauh dari produk', 'merah'],
+    'Tidak sebelah brand leader': ['Sebelah brand leader', 'merah'], 'Tidak sebelah Batiste': ['Sebelah Batiste', 'merah'] };
+  String(teks || '').split('; ').filter(Boolean).forEach(t => {
+    let m;
+    const i = t.indexOf(': '), j = jenis[i < 0 ? t : t.slice(0, i)];
+    if (j) { if (i < 0) umum.push(chip(j[0], j[1])); else t.slice(i + 2).split(', ').forEach(k => taruh(k, j[0], j[1])); }
+    else if ((m = t.match(/^Stok (.+) tinggal (\d+)$/))) taruh(m[1], 'Stok ' + m[2], 'kuning');
+    else if ((m = t.match(/^Stok (.+) habis$/))) taruh(m[1], 'Stok habis', 'merah');
+    else if ((m = t.match(/^Harga (.+) (kemahalan|terlalu murah) \((.+)\)$/))) taruh(m[1], 'Harga ' + m[2] + ' ' + m[3].split(', ')[0], m[2] === 'kemahalan' ? 'merah' : 'kuning');
+    else if ((m = t.match(/^(.+): Tidak$/))) umum.push(chip(m[1], 'merah'));
+    else umum.push(chip(t === 'Produk kepisah' ? 'Produk kepisah' : t, 'merah'));
+  });
+  if (!per.size && !umum.length) return '';
+  return `<div class="temuan">${[...per].map(([n, c]) => `<div><b>${esc(n)}</b>${c.join('')}</div>`).join('')}${umum.length ? `<div>${umum.join('')}</div>` : ''}</div>`;
+}
+
 // Temuan yang perlu dibereskan, dihitung dari isian kunjungan
 function temuanDari(produk) {
   const t = [], sku = (k, v, teks) => { const l = produk.filter(p => p[k] === v).map(p => namaSku(p.kode)); if (l.length) t.push(teks + ': ' + l.join(', ')); };
@@ -523,7 +559,7 @@ function infoToko() {
   if (!v) { $('terakhir').innerHTML = '<div class="sebelum">Belum pernah dikunjungi</div>'; return; }
   const baris = (judul, isi, kelas) => isi ? `<div class="${kelas || ''}"><b>${judul}:</b> ${esc(isi)}</div>` : '';
   $('terakhir').innerHTML = `<div class="sebelum"><div>Terakhir dikunjungi ${esc(lalu(v))} (${esc(v.tanggal)}) oleh ${esc(v.pic)}</div>
-    ${baris('Temuan', v.temuan, 'warn')}${baris('Catatan', String(v.catatan || '').replace(/^Temuan: .*\n?/, ''))}${baris('Follow up', v.followup)}
+    ${kotakTemuan(v.temuan)}${baris('Catatan', String(v.catatan || '').replace(/^Temuan: .*\n?/, ''))}${baris('Follow up', v.followup)}
     ${v.status === 'Done' ? baris('Sudah difollow up', v.hasil || 'selesai') : ''}
     ${v.buka ? `<div class="warn"><b>${v.buka} follow up belum selesai</b>, cek tab Follow Up</div>` : ''}</div>`;
 }
@@ -534,7 +570,7 @@ function kartuFu(r, mode) {
   const beres = !belumBeres(r);
   return `<div class="card" data-id="${esc(r[0])}">
     <h3>${esc(r[6])}</h3><small>${esc(r[2])} · ${esc(r[4])}${r[31] ? ' · diubah' : ''}</small>
-    ${r[25] ? `<div class="warn">${esc(r[25])}</div>` : ''}${r[14] ? `<div><b>Follow up:</b> ${esc(r[14])}</div>` : ''}
+    ${kotakTemuan(r[25])}${r[14] ? `<div><b>Follow up:</b> ${esc(r[14])}</div>` : ''}
     ${r[27] ? `<div><b>Hasil:</b> ${esc(r[27])}</div>` : ''}
     ${!beres ? `<details class="isi"><summary>Isi hasil follow up</summary>
       <label>Hasil follow up<textarea class="hasilFu" rows="2" placeholder="cth: wobbler sudah dipasang"></textarea></label>
