@@ -31,7 +31,7 @@ button:disabled{opacity:.5}
 .prod input[type=checkbox]{width:22px;height:22px;accent-color:var(--g)}
 .prod input[type=number]{width:90px;margin-left:auto}
 .komp{display:flex;gap:10px;align-items:center;font-size:15px;color:inherit}.komp input{width:22px;height:22px;accent-color:var(--g)}
-.tester{font-size:13px;color:var(--mut);display:flex;gap:8px;align-items:center;margin:6px 0 0 32px}
+.per{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;margin-top:8px}.soal{font-size:12px;min-width:0}.soal>span{display:block;margin-bottom:3px}.pil{display:flex;gap:4px}.pil button{flex:auto;margin:0!important;font-size:12px;padding:9px 3px;white-space:nowrap}.pil button.on{background:var(--sage);border-color:var(--sage);color:var(--g);font-weight:600}.pil button.on.no{background:var(--bad);border-color:var(--bad);color:#040509}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid var(--line)}
 nav button{flex:1;border:0;border-radius:0;padding:16px}
 nav button.on{color:var(--g);font-weight:700;box-shadow:inset 0 3px var(--g)}
@@ -82,6 +82,9 @@ nav button{font-size:12px;padding:16px 1px}
 .pegang{touch-action:none;cursor:grab;padding:10px 6px;color:var(--mut);font-size:18px;user-select:none;-webkit-user-select:none}
 .no{font-weight:600;font-size:13px;min-width:16px;text-align:center}
 .digeser{position:relative;box-shadow:0 4px 14px rgba(0,0,0,.18);border-radius:8px}
+.khusus{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;border-top:1px solid var(--line);padding:8px 0}.khusus .pil button{min-width:54px}.khusus input{width:110px}
+button.kecil{width:100%;margin:8px 0 0;padding:8px;font-size:13px}.sembunyi{font-size:13px;color:var(--mut)}.sembunyi button.kecil{width:auto;padding:5px 10px}
+.tgl>summary{margin:14px 2px 8px}#fuList .card{padding:10px 12px;margin-bottom:8px}#fuList .card h3{margin:0 0 2px;font-size:15px}#fuList .card{font-size:14px}.isi>summary{font-size:14px;margin-top:6px}.edit:not(:empty){border-top:1px solid var(--line);margin-top:8px}
 </style>
 </head>
 <body>
@@ -105,19 +108,13 @@ nav button{font-size:12px;padding:16px 1px}
       <div class="thumbs" id="thumbs"></div>
     </div>
     <div class="card">
-      <h3>3. Cek display</h3>
-      <label>Wobbler terpasang?</label><div class="seg" data-k="wobbler"></div>
-      <label>Produk ngumpul (tidak kepisah)?</label><div class="seg" data-k="susunan"></div>
-      <label>Sebelah Batiste?</label><div class="seg" data-k="batiste"></div>
-      <label>Price tag ada?</label><div class="seg" data-k="pricetag"></div>
-      <label for="posisi">Posisi display</label><input id="posisi" placeholder="cth: sebelah Batiste, rak shampoo">
-    </div>
-    <div class="card">
-      <h3>4. Produk yang tersedia</h3>
+      <h3>3. Produk yang tersedia</h3>
       <div id="produk"></div>
+      <label for="posisi">Posisi display</label><input id="posisi" placeholder="cth: sebelah brand leader, rak shampoo">
     </div>
+    <div id="khusus"></div>
     <div class="card">
-      <h3>5. Produk kompetitor di rak</h3>
+      <h3>4. Produk kompetitor di rak</h3>
       <div id="komp"></div>
       <label for="kompNote">Kompetitor lagi ngapain? (promo, SPG, display baru)</label><textarea id="kompNote" rows="2"></textarea><label for="fileKomp">Foto kompetitor (opsional)</label><input id="fileKomp" type="file" accept="image/*" capture="environment"><div class="thumbs" id="thumbKomp"></div>
     </div>
@@ -144,12 +141,12 @@ nav button{font-size:12px;padding:16px 1px}
 </nav>
 <div id="msg" class="hide" role="status"></div>
 
-<script src="config.js?v=19"></script>
+<script src="config.js?v=20"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app.js?v=19"></script>
-<script src="barang.js?v=19"></script>
-<script src="profil.js?v=19"></script>
-<script src="qr.js?v=19"></script>
-<script src="bantuan.js?v=19"></script>
+<script src="app.js?v=20"></script>
+<script src="barang.js?v=20"></script>
+<script src="profil.js?v=20"></script>
+<script src="qr.js?v=20"></script>
+<script src="bantuan.js?v=20"></script>
 </body>
 </html>
