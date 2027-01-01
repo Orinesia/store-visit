@@ -356,24 +356,25 @@ function susunRencana(rencana, visits, outlets, profil = []) {
   const kelompok = (milikSaya, bukaPertama) => tanggal.map(t => [t, per[t].filter(x => punyaRencana(x.pic, profil) === milikSaya)])
     .filter(x => x[1].length).map((x, i) => kartu(x[0], x[1], bukaPertama && !i)).join('');
   const saya = kelompok(true, true), lain = kelompok(false, false);
-  // Jadwal yang terlewat tetap tampil 7 hari supaya bisa disusulkan
-  const susul = {};
-  rencana.filter(r => r[1] && r[0] < hari && umur(r[0]) <= 7 && !mati.has(r[1]) && (r[9] === 'Terlewat' || r[9] === 'Selesai')).forEach(r => {
-    const datang = visits.filter(v => v[0] && v[6] === r[1] && v[2] >= r[0]).map(v => v[2]);
-    if (datang.length && !datang.includes(hari)) return; // sudah disusulkan di hari lain
-    if (!datang.length && r[9] === 'Selesai') return;
-    (susul[r[0]] = susul[r[0]] || []).push({ outlet: r[1], pic: r[2] || '', selesai: !!datang.length });
+  // Jadwal 7 hari terakhir: yang sudah dikunjungi dicoret, yang belum masih bisa disusulkan
+  const lalu7 = {};
+  rencana.filter(r => r[1] && r[0] < hari && umur(r[0]) <= 7 && !mati.has(r[1]) && ['Selesai', 'Terlewat', 'Batal'].includes(r[9])).forEach(r => {
+    const selesai = r[9] === 'Selesai' || visits.some(v => v[0] && v[6] === r[1] && v[2] >= r[0]);
+    (lalu7[r[0]] = lalu7[r[0]] || []).push({ outlet: r[1], pic: r[2] || '', selesai, batal: !selesai && r[9] === 'Batal', urut: Number(r[10]) || 999 });
   });
-  const terlewat = milikSaya => Object.keys(susul).sort().map(t => {
-    const l = susul[t].filter(x => punyaRencana(x.pic, profil) === milikSaya);
-    return l.length ? `<p class="grp">${esc(tglPanjang(t))}</p>` + l.map(x => tombolToko(x.outlet, x.selesai ? '✓' : x.pic, x.selesai ? 'selesai' : '')).join('') : '';
+  const lewat = milikSaya => Object.keys(lalu7).sort().reverse().map(t => {
+    const l = lalu7[t].filter(x => punyaRencana(x.pic, profil) === milikSaya).sort((a, b) => a.selesai - b.selesai || a.urut - b.urut);
+    if (!l.length) return '';
+    const sudah = l.filter(x => x.selesai).length, belum = l.filter(x => !x.selesai && !x.batal).length;
+    return `<details class="card hari"><summary>${esc(tglPanjang(t))}<small>${sudah} dari ${l.length} dikunjungi${belum ? ', ' + belum + ' terlewat' : ''}</small></summary>
+      ${l.map(x => tombolToko(x.outlet, x.selesai ? '✓' : x.batal ? 'batal' : 'belum · ' + x.pic, x.selesai ? 'selesai' : '')).join('')}</details>`;
   }).join('');
-  const susulSaya = terlewat(true), susulLain = terlewat(false);
-  const kartuSusul = susulSaya + susulLain ? `<details class="card susul"><summary>Terlewat, 7 hari terakhir</summary>${susulSaya}${susulLain ? `<details class="sisa"><summary>Tim lain</summary>${susulLain}</details>` : ''}</details>` : '';
-  const jadwal = saya + (lain ? `<details class="sisa"><summary>Rencana tim lain</summary>${lain}</details>` : '');
+  const lewatSaya = lewat(true), lewatLain = lewat(false);
+  const jadwal = saya + (lewatSaya ? '<p class="grp">7 hari terakhir</p>' + lewatSaya : '')
+    + (lain + lewatLain ? `<details class="sisa"><summary>Rencana tim lain</summary>${lain}${lewatLain ? '<p class="grp">7 hari terakhir</p>' + lewatLain : ''}</details>` : '');
   const baru = visits.filter(r => r[0] && r[6] && umur(r[2]) >= 0 && umur(r[2]) < 7).sort((a, b) => String(b[1]).localeCompare(String(a[1])));
   const lama = outlets.filter(r => r[1] && (r[4] === 'A' || r[4] === 'B') && r[7]).sort((a, b) => a[7].localeCompare(b[7])).slice(0, 5);
-  return (jadwal || '<div class="card">Belum ada rencana yang disetujui. Susun di tab Rencana pada Google Sheet.</div>') + kartuSusul
+  return (jadwal || '<div class="card">Belum ada rencana yang disetujui. Susun di tab Rencana pada Google Sheet.</div>')
     + (tunggu ? `<div class="card">${tunggu} toko masih menunggu persetujuan.</div>` : '')
     + `<div class="card"><h3>Kunjungan 7 hari terakhir</h3>${lipatSisa(baru.map(r => `<div class="item"><b>${esc(r[6])}</b> <small>${esc(lalu({ tanggal: r[2] }))} · ${esc(r[4])}</small>
       ${kotakTemuan(r[25])}
@@ -453,7 +454,7 @@ function cari() {
   const list = master.outlets.filter(o => (!partner || o.partner === partner) &&
     kata.every(k => (o.outlet + ' ' + o.partner + ' ' + o.area).toLowerCase().includes(k)))
     .sort((a, b) => a.outlet.localeCompare(b.outlet));
-  $('hasil').innerHTML = list.slice(0, 30).map(o => `<button type="button" data-o="${esc(o.outlet)}">${esc(o.outlet)}<small>${esc([o.area, master.last && lalu(master.last[o.outlet])].filter(Boolean).join(' · '))}</small></button>`).join('')
+  $('hasil').innerHTML = list.slice(0, 30).map(o => `<button type="button" data-o="${esc(o.outlet)}">${esc(o.outlet)}<small>${esc([o.area, master.last && lalu(master.last[o.outlet])].filter(Boolean).join(' · '))}</small>${kotakTemuan(((master.last || {})[o.outlet] || {}).temuan)}</button>`).join('')
     + (list.length > 30 ? `<p>${list.length - 30} toko lagi, ketik lebih spesifik.</p>` : list.length ? '' : '<p>Toko tidak ditemukan.</p>');
 }
 let otomatis = false; // partner terisi dari hasil pencarian
